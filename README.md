@@ -39,7 +39,7 @@ cat capture.jsonl | traceveil analyze - --burst-bytes 250000
 traceveil analyze capture.jsonl --idle-timeout-ms 60000 --burst-bytes 5000000
 ```
 
-The CSV timeline contains one chronologically ordered row per reconstructed session, including duration and directional byte totals. The JSON report contains reconstructed `sessions`, detected `anomalies`, directed host `edges`, capture counters and lifecycle metrics (`peak_active_flows`, `idle_expired_flows`). GraphML output can be opened by graph-analysis tools such as Gephi and yEd. The standalone HTML graph runs locally in a browser. The insights export ranks hosts by bidirectional traffic, breaks down protocols, and identifies the busiest endpoint conversations.
+The CSV timeline contains one chronologically ordered row per reconstructed session, including duration and directional byte totals. The JSON report contains reconstructed `sessions`, detected `anomalies`, directed host `edges`, capture counters and lifecycle metrics (`peak_active_flows`, `idle_expired_flows`). GraphML output can be opened by graph-analysis tools such as Gephi and yEd. The standalone HTML graph runs locally in a browser. The insights export ranks hosts by bidirectional traffic, breaks down protocols, identifies the busiest endpoint conversations, and detects repeated flows with low-variance reconnect intervals.
 
 ## Library
 
