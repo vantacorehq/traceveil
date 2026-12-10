@@ -274,7 +274,7 @@ pub fn write_interactive_html<W: Write>(analysis: &Analysis, mut writer: W) -> a
     }
     let payload = serde_json::json!({
         "nodes": nodes.into_iter().collect::<Vec<_>>(),
-        "edges": analysis.edges,
+        "edges": &analysis.edges,
         "sessions": analysis.sessions.len(),
         "events": analysis.total_events,
     });
@@ -324,7 +324,7 @@ function draw(){
  const active=selected?new Set([selected,...(neighbors.get(selected)||[])]):null;
  for(const e of DATA.edges){const a=points.get(e.source),b=points.get(e.target);if(!a||!b)continue;
   const A=screen(a),B=screen(b),hot=!active||(active.has(e.source)&&active.has(e.target));
-  ctx.globalAlpha=hot?.72:.10;ctx.strokeStyle="#6384ad";ctx.lineWidth=Math.max(1,Math.min(4,1+Math.log2(1+e.bytes/4096)))*scale;
+  ctx.globalAlpha=hot ? 0.72 : 0.10;ctx.strokeStyle="#6384ad";ctx.lineWidth=Math.max(1,Math.min(4,1+Math.log2(1+e.bytes/4096)))*scale;
   ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.stroke();
   if(hot){const angle=Math.atan2(B.y-A.y,B.x-A.x),x=B.x-Math.cos(angle)*13*scale,y=B.y-Math.sin(angle)*13*scale;
    ctx.fillStyle="#8caed8";ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-7*scale*Math.cos(angle-.45),y-7*scale*Math.sin(angle-.45));ctx.lineTo(x-7*scale*Math.cos(angle+.45),y-7*scale*Math.sin(angle+.45));ctx.closePath();ctx.fill()}
