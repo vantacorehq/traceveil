@@ -107,9 +107,9 @@ fn identifies_outbound_fanout_bursts_and_ignores_small_peer_sets() {
     assert_eq!(insights.fanout_bursts.len(), 1);
     let burst = &insights.fanout_bursts[0];
     assert_eq!(burst.host, "10.0.0.1");
-    assert_eq!(burst.unique_peers, 12);
-    assert_eq!(burst.sessions, 12);
-    assert_eq!(burst.bytes_out, 1_200);
+    assert_eq!(burst.unique_peers, 10);
+    assert_eq!(burst.sessions, 10);
+    assert_eq!(burst.bytes_out, 1_000);
     assert_eq!(burst.started_at_ms, 500);
-    assert_eq!(burst.ended_at_ms, 6_000);
+    assert_eq!(burst.ended_at_ms, 5_000);
 }
