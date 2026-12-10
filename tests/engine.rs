@@ -34,3 +34,30 @@ fn equivalent_ipv6_spellings_match_the_same_bidirectional_flow() {
     assert_eq!(result.sessions[0].protocol, "TCP");
     assert_eq!(result.sessions[0].endpoint_a.ip, "2001:db8::1");
 }
+
+
+#[test]
+fn hot_flow_updates_compact_stale_expiry_entries_without_losing_state() {
+    let mut input = String::new();
+    for timestamp in 1..=5_000u64 {
+        input.push_str(&format!(
+            "{{\"timestamp_ms\":{},\"src_ip\":\"10.0.0.1\",\"src_port\":4000,\"dst_ip\":\"10.0.0.2\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":1}}\n",
+            timestamp
+        ));
+    }
+    input.push_str(
+        "{\"timestamp_ms\":20000,\"src_ip\":\"10.0.0.3\",\"src_port\":4001,\"dst_ip\":\"10.0.0.4\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":7}\n"
+    );
+
+    let result = analyze_reader(
+        Cursor::new(input),
+        &AnalyzerConfig { idle_timeout_ms: 10_000, burst_bytes: 1_000_000 },
+    ).unwrap();
+
+    assert_eq!(result.total_events, 5_001);
+    assert_eq!(result.sessions.len(), 2);
+    assert_eq!(result.sessions[0].event_count, 5_000);
+    assert_eq!(result.sessions[0].bytes, 5_000);
+    assert_eq!(result.metrics.peak_active_flows, 1);
+    assert_eq!(result.metrics.idle_expired_flows, 1);
+}
