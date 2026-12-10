@@ -53,7 +53,7 @@ impl FlowKey {
         if src <= dst {
             (Self { protocol: event.protocol.trim().to_ascii_uppercase(), low: src, high: dst }, true)
         } else {
-            (Self { protocol: event.protocol.to_ascii_uppercase(), low: dst, high: src }, false)
+            (Self { protocol: event.protocol.trim().to_ascii_uppercase(), low: dst, high: src }, false)
         }
     }
 }
@@ -267,7 +267,7 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         }
         if session.b_to_a_packets > 0 {
             let totals = edge_totals.entry((session.endpoint_b.ip.clone(), session.endpoint_a.ip.clone(), session.protocol.clone())).or_default();
-            totals.sessions += 1;
+            totals.sessions = totals.sessions.saturating_add(1);
             totals.bytes = totals.bytes.saturating_add(session.b_to_a_bytes);
             totals.packets = totals.packets.saturating_add(session.b_to_a_packets);
         }
@@ -397,13 +397,12 @@ window.addEventListener("resize",resize);resize();
 }
 
 fn csv_escape(value: &str) -> String {
-    let safe = if value.starts_with('=')
-        || value.starts_with('+')
-        || value.starts_with('-')
-        || value.starts_with('@')
-        || value.starts_with('\t')
-        || value.starts_with('\r')
-    {
+    let formula_prefix = value
+        .trim_start_matches(|character: char| character.is_whitespace())
+        .chars()
+        .next()
+        .is_some_and(|character| matches!(character, '=' | '+' | '-' | '@'));
+    let safe = if formula_prefix {
         format!("'{}", value)
     } else {
         value.to_owned()
@@ -459,6 +458,29 @@ mod tests {
 
     fn config() -> AnalyzerConfig {
         AnalyzerConfig { idle_timeout_ms: 1_000, burst_bytes: 500 }
+    }
+
+    #[test]
+    fn protocol_normalization_is_direction_independent() {
+        let input = concat!(
+            r#"{ "timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1000,"dst_ip":"10.0.0.2","dst_port":443,"protocol":"TCP","bytes":10 }"#,
+            "\n",
+            r#"{ "timestamp_ms":2,"src_ip":"10.0.0.2","src_port":443,"dst_ip":"10.0.0.1","dst_port":1000,"protocol":" tcp ","bytes":20 }"#
+        );
+        let result = analyze_reader(Cursor::new(input), &config()).unwrap();
+        assert_eq!(result.sessions.len(), 1);
+        assert_eq!(result.sessions[0].protocol, "TCP");
+        assert_eq!(result.sessions[0].bytes, 30);
+    }
+
+    #[test]
+    fn csv_neutralizes_formulas_after_leading_whitespace() {
+        let input = r#"{ "timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1000,"dst_ip":"10.0.0.2","dst_port":443,"protocol":"  =SUM(1,1)","bytes":10 }"#;
+        let analysis = analyze_reader(Cursor::new(input), &config()).unwrap();
+        let mut output = Vec::new();
+        write_timeline_csv(&analysis, &mut output).unwrap();
+        let csv = String::from_utf8(output).unwrap();
+        assert!(csv.contains(r#""'  =SUM(1,1)""#));
     }
 
     #[test]
