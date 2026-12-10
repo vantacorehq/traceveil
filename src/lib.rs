@@ -475,12 +475,8 @@ mod tests {
 
     #[test]
     fn csv_neutralizes_formulas_after_leading_whitespace() {
-        let input = r#"{ "timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1000,"dst_ip":"10.0.0.2","dst_port":443,"protocol":"  =SUM(1,1)","bytes":10 }"#;
-        let analysis = analyze_reader(Cursor::new(input), &config()).unwrap();
-        let mut output = Vec::new();
-        write_timeline_csv(&analysis, &mut output).unwrap();
-        let csv = String::from_utf8(output).unwrap();
-        assert!(csv.contains(r#""'  =SUM(1,1)""#));
+        assert_eq!(csv_escape("  =SUM(1,1)"), r#""'  =SUM(1,1)""#);
+        assert_eq!(csv_escape("\t@command"), "'\\t@command");
     }
 
     #[test]
