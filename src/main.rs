@@ -3,7 +3,7 @@ use clap::{Parser, Subcommand};
 use std::fs::File;
 use std::io::{BufReader, BufWriter};
 use std::path::PathBuf;
-use traceveil::{analyze_reader, write_graphml, write_interactive_html, write_timeline_csv, AnalyzerConfig};
+use traceveil::{analyze_reader, write_graphml, write_interactive_html, write_timeline_csv, AnalyzerConfig, Insights};
 
 #[derive(Parser)]
 #[command(name = "traceveil", version, about = "Streaming network-flow analysis and session reconstruction")]
@@ -27,6 +27,9 @@ enum Command {
         /// Write a chronological CSV session timeline.
         #[arg(long)]
         timeline_out: Option<PathBuf>,
+        /// Write ranked host, protocol and conversation insights as JSON.
+        #[arg(long)]
+        insights_out: Option<PathBuf>,
         /// Write a self-contained interactive HTML flow graph.
         #[arg(long)]
         html_out: Option<PathBuf>,
@@ -41,7 +44,7 @@ enum Command {
 
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
-        Command::Analyze { input, json_out, graphml_out, timeline_out, html_out, idle_timeout_ms, burst_bytes } => {
+        Command::Analyze { input, json_out, graphml_out, timeline_out, insights_out, html_out, idle_timeout_ms, burst_bytes } => {
             let config = AnalyzerConfig { idle_timeout_ms, burst_bytes };
             let analysis = if input.as_os_str().to_string_lossy() == "-" {
                 analyze_reader(BufReader::new(std::io::stdin().lock()), &config)?
@@ -61,6 +64,11 @@ fn main() -> anyhow::Result<()> {
             if let Some(path) = timeline_out {
                 let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
                 write_timeline_csv(&analysis, BufWriter::new(file))?;
+            }
+
+            if let Some(path) = insights_out {
+                let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
+                serde_json::to_writer_pretty(BufWriter::new(file), &Insights::from_analysis(&analysis))?;
             }
 
             if let Some(path) = html_out {
