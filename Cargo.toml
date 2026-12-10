@@ -1,0 +1,27 @@
+[package]
+name = "traceveil"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Streaming network flow analysis and session reconstruction"
+license = "MIT"
+repository = "https://github.com/vantacorehq/traceveil"
+keywords = ["network-analysis", "flows", "observability", "forensics", "cli"]
+categories = ["command-line-utilities", "network-programming"]
+
+[lib]
+name = "traceveil"
+path = "src/lib.rs"
+
+[[bin]]
+name = "traceveil"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[dev-dependencies]
+tempfile = "3.10"
