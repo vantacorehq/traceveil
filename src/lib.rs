@@ -167,6 +167,7 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
     let mut total_events = 0u64;
     let mut total_bytes = 0u64;
     let mut total_packets = 0u64;
+    let mut previous_timestamp = None;
 
     for (index, line) in reader.lines().enumerate() {
         let line = line?;
@@ -174,6 +175,10 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         let event: Event = serde_json::from_str(&line)
             .map_err(|error| anyhow::anyhow!("line {}: {error}", index + 1))?;
         validate_event(&event, index + 1)?;
+        if let Some(previous) = previous_timestamp {
+            anyhow::ensure!(event.timestamp_ms >= previous, "line {}: events must be ordered by non-decreasing timestamp", index + 1);
+        }
+        previous_timestamp = Some(event.timestamp_ms);
         let (key, a_to_b) = FlowKey::from_event(&event);
 
         total_events = total_events.saturating_add(1);
@@ -316,6 +321,15 @@ mod tests {
         let result = analyze_reader(Cursor::new(input), &config()).unwrap();
         assert_eq!(result.anomalies.len(), 1);
         assert_eq!(result.anomalies[0].kind, "high-volume-session");
+    }
+
+    #[test]
+    fn rejects_out_of_order_events() {
+        let input = concat!(
+            "{\\"timestamp_ms\\":20,\\"src_ip\\":\\"10.0.0.1\\",\\"src_port\\":1,\\"dst_ip\\":\\"10.0.0.2\\",\\"dst_port\\":2,\\"protocol\\":\\"tcp\\",\\"bytes\\":1}\\n",
+            "{\\"timestamp_ms\\":10,\\"src_ip\\":\\"10.0.0.1\\",\\"src_port\\":1,\\"dst_ip\\":\\"10.0.0.2\\",\\"dst_port\\":2,\\"protocol\\":\\"tcp\\",\\"bytes\\":1}\\n"
+        );
+        assert!(analyze_reader(Cursor::new(input), &config()).is_err());
     }
 
     #[test]
