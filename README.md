@@ -9,7 +9,7 @@ Traceveil reconstructs bidirectional network sessions from newline-delimited flo
 - Session boundaries based on configurable inactivity windows.
 - Per-direction packet and byte accounting, protocol and flag aggregation.
 - High-volume session detection with configurable thresholds.
-- JSON analysis output, GraphML export and a self-contained interactive HTML graph with node selection, drag, pan and zoom.
+- JSON analysis, GraphML, CSV timeline, ranked host/protocol insights and a self-contained interactive HTML graph.
 - A reusable Rust library as well as the command-line interface.
 
 ## Build
@@ -34,12 +34,12 @@ Required fields are `timestamp_ms`, `src_ip`, `src_port`, `dst_ip`, `dst_port`, 
 ## CLI
 
 ```sh
-traceveil analyze capture.jsonl --json-out report.json --graphml-out flows.graphml --timeline-out timeline.csv --html-out flows.html --timeline-out timeline.csv
+traceveil analyze capture.jsonl --json-out report.json --graphml-out flows.graphml --timeline-out timeline.csv --html-out flows.html --insights-out insights.json
 cat capture.jsonl | traceveil analyze - --burst-bytes 250000
 traceveil analyze capture.jsonl --idle-timeout-ms 60000 --burst-bytes 5000000
 ```
 
-The CSV timeline contains one chronologically ordered row per reconstructed session, including duration and directional byte totals. The JSON report contains reconstructed `sessions`, detected `anomalies`, aggregated directed host `edges`, and capture-wide event, byte and packet counters. GraphML output can be opened by graph-analysis tools such as Gephi and yEd.
+The CSV timeline contains one chronologically ordered row per reconstructed session, including duration and directional byte totals. The JSON report contains reconstructed `sessions`, detected `anomalies`, aggregated directed host `edges`, and capture-wide event, byte and packet counters. GraphML output can be opened by graph-analysis tools such as Gephi and yEd. The standalone HTML graph runs locally in a browser. The insights export ranks hosts by bidirectional traffic, breaks down protocols, and identifies the busiest endpoint conversations.
 
 ## Library
 
