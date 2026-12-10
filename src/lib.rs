@@ -363,6 +363,44 @@ mod tests {
     }
 
     #[test]
+    fn aggregates_a_large_deterministic_capture_without_losing_counters() {
+        let mut input = String::new();
+        let mut expected_bytes = 0u64;
+        for index in 0..10_000u64 {
+            let host = 1 + index % 100;
+            let bytes = index % 97 + 1;
+            expected_bytes += bytes;
+            input.push_str(&format!(
+                r#"{{"timestamp_ms":{},"src_ip":"10.0.0.{}","src_port":{},"dst_ip":"192.0.2.1","dst_port":443,"protocol":"TCP","bytes":{}}}"#,
+                index + 1, host, 40_000 + host, bytes
+            ));
+            input.push('\n');
+        }
+
+        let result = analyze_reader(Cursor::new(input), &config()).unwrap();
+        assert_eq!(result.total_events, 10_000);
+        assert_eq!(result.total_bytes, expected_bytes);
+        assert_eq!(result.sessions.len(), 100);
+        assert_eq!(result.edges.iter().map(|edge| edge.bytes).sum::<u64>(), expected_bytes);
+        assert_eq!(result.edges.iter().map(|edge| edge.packets).sum::<u64>(), 10_000);
+    }
+
+    #[test]
+    fn timeline_csv_reports_directional_session_totals() {
+        let input = concat!(
+            r#"{"timestamp_ms":100,"src_ip":"10.0.0.1","src_port":4000,"dst_ip":"10.0.0.2","dst_port":443,"protocol":"TCP","bytes":120}"#,
+            "\n",
+            r#"{"timestamp_ms":150,"src_ip":"10.0.0.2","src_port":443,"dst_ip":"10.0.0.1","dst_port":4000,"protocol":"TCP","bytes":80}"#
+        );
+        let analysis = analyze_reader(Cursor::new(input), &config()).unwrap();
+        let mut csv = Vec::new();
+        write_timeline_csv(&analysis, &mut csv).unwrap();
+        let csv = String::from_utf8(csv).unwrap();
+        assert!(csv.contains("100,150,50,TCP"));
+        assert!(csv.contains(",200,120,80"));
+    }
+
+    #[test]
     fn graphml_escapes_values_and_emits_edges() {
         let analysis = Analysis {
             sessions: vec![], anomalies: vec![], total_events: 0, total_bytes: 0, total_packets: 0,
