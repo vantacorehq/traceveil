@@ -92,3 +92,48 @@ fn counters_saturate_and_timestamp_deadlines_do_not_overflow() {
     assert_eq!(result.edges.len(), 1);
     assert_eq!(result.edges[0].bytes, u64::MAX);
 }
+
+
+#[test]
+fn idle_timeout_boundary_is_inclusive_and_expiration_is_global() {
+    let input = concat!(
+        "{\"timestamp_ms\":100,\"src_ip\":\"10.0.0.1\",\"src_port\":4000,\"dst_ip\":\"10.0.0.2\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":10}\n",
+        "{\"timestamp_ms\":110,\"src_ip\":\"10.0.0.1\",\"src_port\":4000,\"dst_ip\":\"10.0.0.2\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":20}\n",
+        "{\"timestamp_ms\":121,\"src_ip\":\"10.0.0.1\",\"src_port\":4000,\"dst_ip\":\"10.0.0.2\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":30}"
+    );
+    let result = analyze_reader(
+        Cursor::new(input),
+        &AnalyzerConfig { idle_timeout_ms: 10, burst_bytes: 1_000 },
+    ).unwrap();
+
+    assert_eq!(result.sessions.len(), 2);
+    assert_eq!(result.sessions[0].started_at_ms, 100);
+    assert_eq!(result.sessions[0].ended_at_ms, 110);
+    assert_eq!(result.sessions[0].bytes, 30);
+    assert_eq!(result.sessions[1].started_at_ms, 121);
+    assert_eq!(result.sessions[1].bytes, 30);
+    assert_eq!(result.metrics.idle_expired_flows, 1);
+}
+
+#[test]
+fn malformed_records_and_out_of_order_timestamps_are_rejected_with_line_context() {
+    let invalid_records = [
+        r#"{"timestamp_ms":-1,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"TCP","bytes":1}"#,
+        r#"{"timestamp_ms":1,"src_ip":"not-an-ip","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"TCP","bytes":1}"#,
+        r#"{"timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"  ","bytes":1}"#,
+        r#"{"timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"TCP","bytes":1,"packets":0}"#,
+    ];
+
+    for record in invalid_records {
+        let error = analyze_reader(Cursor::new(record), &config()).unwrap_err();
+        assert!(error.to_string().contains("line 1"), "{error}");
+    }
+
+    let ordered = concat!(
+        r#"{"timestamp_ms":2,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"TCP","bytes":1}"#,
+        "\n",
+        r#"{"timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"TCP","bytes":1}"#
+    );
+    let error = analyze_reader(Cursor::new(ordered), &config()).unwrap_err();
+    assert!(error.to_string().contains("line 2"));
+}
