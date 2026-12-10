@@ -10,7 +10,7 @@ A flow key contains a whitespace-trimmed uppercase protocol and two canonical IP
 
 For idle timeout T, a flow remains active while current_timestamp - last_timestamp <= T. It expires at last_timestamp + T + 1. The expiry queue is a min-heap ordered by deadline. Each flow update receives a monotonically increasing generation token; stale heap records cannot close a newer version of the flow.
 
-A hot flow can generate stale expiry entries faster than they expire. The heap is rebuilt from active flows when its size exceeds four times the active-flow count plus 1,024 entries.
+A hot flow can generate stale expiry entries faster than they expire. The heap is rebuilt from active flows when its size exceeds four times the active-flow count plus 1,024 entries. Capture metrics expose the peak heap length and compaction count. Expiry records share flow keys through `Arc`, avoiding a deep endpoint-string clone on every event.
 
 ## Complexity
 

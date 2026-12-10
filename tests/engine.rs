@@ -60,4 +60,6 @@ fn hot_flow_updates_compact_stale_expiry_entries_without_losing_state() {
     assert_eq!(result.sessions[0].bytes, 5_000);
     assert_eq!(result.metrics.peak_active_flows, 1);
     assert_eq!(result.metrics.idle_expired_flows, 1);
+    assert!(result.metrics.expiry_heap_compactions > 0);
+    assert!(result.metrics.expiry_heap_peak_entries <= 1_029);
 }

@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::io::{BufRead, Write};
 use std::net::IpAddr;
 use std::str::FromStr;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Event {
@@ -154,6 +155,8 @@ pub struct Analysis {
 pub struct CaptureMetrics {
     pub peak_active_flows: usize,
     pub idle_expired_flows: u64,
+    pub expiry_heap_peak_entries: usize,
+    pub expiry_heap_compactions: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -259,8 +262,8 @@ where
     anyhow::ensure!(config.idle_timeout_ms >= 0, "idle timeout must be non-negative");
     anyhow::ensure!(config.burst_bytes > 0, "burst threshold must be positive");
 
-    let mut active: HashMap<FlowKey, (Session, u64)> = HashMap::new();
-    let mut expiry: BinaryHeap<Reverse<(i128, u64, FlowKey)>> = BinaryHeap::new();
+    let mut active: HashMap<Arc<FlowKey>, (Session, u64)> = HashMap::new();
+    let mut expiry: BinaryHeap<Reverse<(i128, u64, Arc<FlowKey>)>> = BinaryHeap::new();
     let mut generation = 0u64;
     let mut totals = EngineTotals::default();
     let mut previous_timestamp = None;
@@ -276,6 +279,7 @@ where
         }
         previous_timestamp = Some(event.timestamp_ms);
         let (key, a_to_b) = FlowKey::from_event(&event);
+        let key = Arc::new(key);
 
         totals.total_events = totals.total_events.saturating_add(1);
         totals.total_bytes = totals.total_bytes.saturating_add(event.bytes);
@@ -303,9 +307,11 @@ where
         }
         let deadline = i128::from(entry.0.ended_at_ms) + i128::from(config.idle_timeout_ms) + 1;
         expiry.push(Reverse((deadline, token, key.clone())));
+        totals.expiry_heap_peak_entries = totals.expiry_heap_peak_entries.max(expiry.len());
         totals.peak_active_flows = totals.peak_active_flows.max(active.len());
 
         if expiry.len() > active.len().saturating_mul(4).saturating_add(1024) {
+            totals.expiry_heap_compactions = totals.expiry_heap_compactions.saturating_add(1);
             expiry.clear();
             for (flow_key, (session, current_token)) in &active {
                 let deadline = i128::from(session.ended_at_ms) + i128::from(config.idle_timeout_ms) + 1;
@@ -351,7 +357,7 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         total_events: totals.total_events,
         total_bytes: totals.total_bytes,
         total_packets: totals.total_packets,
-        metrics: CaptureMetrics { peak_active_flows: totals.peak_active_flows, idle_expired_flows: totals.idle_expired_flows },
+        metrics: CaptureMetrics { peak_active_flows: totals.peak_active_flows, idle_expired_flows: totals.idle_expired_flows, expiry_heap_peak_entries: totals.expiry_heap_peak_entries, expiry_heap_compactions: totals.expiry_heap_compactions },
     })
 }
 
