@@ -193,5 +193,9 @@ fn large_graph_analytics_runs_parallel_path_deterministically() {
     assert_eq!(first.strongly_connected_component_count, 5_000);
     assert_eq!(first.largest_strong_component_size, 1);
     assert!(first.pagerank_converged);
+    assert_eq!(
+        first.parallel_execution,
+        std::thread::available_parallelism().is_ok_and(|workers| workers.get() > 1)
+    );
     assert_eq!(serde_json::to_value(first).unwrap(), serde_json::to_value(second).unwrap());
 }

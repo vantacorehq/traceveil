@@ -84,6 +84,7 @@ pub struct GraphAnalytics {
     pub reciprocal_pair_count: usize,
     pub strongly_connected_component_count: usize,
     pub largest_strong_component_size: usize,
+    pub parallel_execution: bool,
     pub pagerank_iterations: usize,
     pub pagerank_converged: bool,
     pub nodes: Vec<GraphNodeInsight>,
@@ -157,7 +158,7 @@ impl GraphAnalytics {
             return Self {
                 node_count: 0, directed_edge_count: 0, weak_component_count: 0,
                 reciprocal_pair_count: 0, strongly_connected_component_count: 0,
-                largest_strong_component_size: 0, pagerank_iterations: 0,
+                largest_strong_component_size: 0, parallel_execution: false, pagerank_iterations: 0,
                 pagerank_converged: true, nodes: Vec::new(),
             };
         }
@@ -245,6 +246,7 @@ impl GraphAnalytics {
             reciprocal_pair_count,
             strongly_connected_component_count,
             largest_strong_component_size,
+            parallel_execution: use_parallel,
             pagerank_iterations,
             pagerank_converged,
             nodes: node_insights,

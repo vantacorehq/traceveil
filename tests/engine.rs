@@ -63,3 +63,32 @@ fn hot_flow_updates_compact_stale_expiry_entries_without_losing_state() {
     assert!(result.metrics.expiry_heap_compactions > 0);
     assert!(result.metrics.expiry_heap_peak_entries <= 1_029);
 }
+
+#[test]
+fn counters_saturate_and_timestamp_deadlines_do_not_overflow() {
+    let input = format!(
+        concat!(
+            r#"{{"timestamp_ms":0,"src_ip":"10.0.0.1","src_port":1000,"dst_ip":"10.0.0.2","dst_port":443,"protocol":"TCP","bytes":{},"packets":{}}}"#,
+            "\n",
+            r#"{{"timestamp_ms":{},"src_ip":"10.0.0.1","src_port":1000,"dst_ip":"10.0.0.2","dst_port":443,"protocol":"TCP","bytes":1,"packets":1}}"#
+        ),
+        u64::MAX,
+        u64::MAX,
+        i64::MAX
+    );
+    let result = analyze_reader(
+        Cursor::new(input),
+        &AnalyzerConfig { idle_timeout_ms: i64::MAX, burst_bytes: u64::MAX },
+    ).unwrap();
+
+    assert_eq!(result.total_events, 2);
+    assert_eq!(result.total_bytes, u64::MAX);
+    assert_eq!(result.total_packets, u64::MAX);
+    assert_eq!(result.sessions.len(), 1);
+    assert_eq!(result.sessions[0].event_count, 2);
+    assert_eq!(result.sessions[0].bytes, u64::MAX);
+    assert_eq!(result.sessions[0].packets, u64::MAX);
+    assert_eq!(result.sessions[0].duration_ms(), i64::MAX);
+    assert_eq!(result.edges.len(), 1);
+    assert_eq!(result.edges[0].bytes, u64::MAX);
+}
