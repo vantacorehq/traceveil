@@ -36,3 +36,9 @@ Flow endpoints are canonicalized, edge and insight maps use ordered keys, and se
 ## Test coverage
 
 The suite covers bidirectional merge, directional byte accounting, global idle expiry, stale-heap compaction, IPv6 canonicalization, protocol normalization, a deterministic 50,000-event differential corpus, a 10,000-event accounting stress test, CLI exports, three operating systems, strict Clippy and the declared minimum Rust version.
+
+## Behavioral fan-out analysis
+
+Insights groups outbound session activity by source host and orders it by session start time. A sliding 10-second window tracks distinct destination IPs, session count and outbound bytes. A burst is emitted when at least 10 distinct peers occur in the window. The window is then closed before scanning subsequent records, preventing one dense burst from producing a row for every additional session.
+
+This is a traffic-shape indicator, not a verdict: update services, proxies, monitoring agents and distributed applications can legitimately contact many peers. Interpret it alongside protocol, destination, timing and host role. The calculation is deterministic and does not inspect packet payloads.
