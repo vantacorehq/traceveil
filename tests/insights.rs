@@ -94,10 +94,10 @@ fn identifies_outbound_fanout_bursts_and_ignores_small_peer_sets() {
         });
         input.push_str(&format!("{}\n", record));
     }
-    for index in 1..=5 {
+    for index in 1..=15 {
         let record = serde_json::json!({
-            "timestamp_ms": 7000 + index * 500, "src_ip": "10.0.0.2",
-            "src_port": 30000 + index, "dst_ip": format!("198.51.100.{index}"),
+            "timestamp_ms": 7000 + index * 250, "src_ip": "10.0.0.2",
+            "src_port": 30000 + index, "dst_ip": format!("198.51.100.{}", (index - 1) % 5 + 1),
             "dst_port": 443, "protocol": "TCP", "bytes": 50
         });
         input.push_str(&format!("{}\n", record));
