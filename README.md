@@ -10,6 +10,7 @@ Traceveil reconstructs bidirectional network sessions from newline-delimited flo
 - Per-direction packet and byte accounting, protocol and flag aggregation.
 - High-volume session detection with configurable thresholds.
 - Outbound fan-out burst analysis: identifies hosts contacting at least 10 distinct peers within a 10-second window.
+- Directed graph analytics: weighted PageRank, weakly connected components, in/out degree, reciprocal peer degree and directional byte totals.
 - JSON analysis, GraphML, CSV timeline, ranked host/protocol insights and a self-contained interactive HTML graph.
 - A reusable Rust library as well as the command-line interface.
 
@@ -40,7 +41,7 @@ cat capture.jsonl | traceveil analyze - --burst-bytes 250000
 traceveil analyze capture.jsonl --idle-timeout-ms 60000 --burst-bytes 5000000
 ```
 
-The CSV timeline contains one chronologically ordered row per reconstructed session, including duration and directional byte totals. The JSON report contains reconstructed `sessions`, detected `anomalies`, directed host `edges`, capture counters and lifecycle metrics (`peak_active_flows`, `idle_expired_flows`). GraphML output can be opened by graph-analysis tools such as Gephi and yEd. The standalone HTML graph runs locally in a browser. The insights export ranks hosts by bidirectional traffic, breaks down protocols, identifies the busiest endpoint conversations, detects repeated flows with low-variance reconnect intervals, and reports outbound fan-out bursts with their time range, peer cardinality, session count and bytes sent.
+The CSV timeline contains one chronologically ordered row per reconstructed session, including duration and directional byte totals. The JSON report contains reconstructed `sessions`, detected `anomalies`, directed host `edges`, capture counters and lifecycle metrics (`peak_active_flows`, `idle_expired_flows`). GraphML output can be opened by graph-analysis tools such as Gephi and yEd. The standalone HTML graph runs locally in a browser. The insights export ranks hosts by bidirectional traffic, breaks down protocols, identifies the busiest endpoint conversations, detects repeated flows with low-variance reconnect intervals, reports outbound fan-out bursts, and computes weighted PageRank plus weak-component and reciprocal-link structure for the directed host graph.
 
 ## Library
 

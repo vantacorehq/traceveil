@@ -136,3 +136,31 @@ fn host_degree_metrics_distinguish_inbound_outbound_and_reciprocal_peers() {
     assert_eq!(host_b.unique_peers_out, 1);
     assert_eq!(host_b.reciprocal_peers, 1);
 }
+
+#[test]
+fn graph_analytics_computes_weighted_pagerank_components_and_reciprocity() {
+    let input = concat!(
+        "{\"timestamp_ms\":1,\"src_ip\":\"10.0.0.1\",\"src_port\":1000,\"dst_ip\":\"10.0.0.2\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":100}\n",
+        "{\"timestamp_ms\":2,\"src_ip\":\"10.0.0.2\",\"src_port\":443,\"dst_ip\":\"10.0.0.3\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":100}\n",
+        "{\"timestamp_ms\":3,\"src_ip\":\"10.0.0.3\",\"src_port\":443,\"dst_ip\":\"10.0.0.2\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":900}\n",
+        "{\"timestamp_ms\":4,\"src_ip\":\"192.0.2.10\",\"src_port\":9000,\"dst_ip\":\"192.0.2.11\",\"dst_port\":9000,\"protocol\":\"UDP\",\"bytes\":0}"
+    );
+    let analysis = analyze_reader(
+        Cursor::new(input),
+        &AnalyzerConfig { idle_timeout_ms: 0, burst_bytes: u64::MAX },
+    ).unwrap();
+    let graph = Insights::from_analysis(&analysis).graph;
+
+    assert_eq!(graph.node_count, 5);
+    assert_eq!(graph.directed_edge_count, 4);
+    assert_eq!(graph.weak_component_count, 2);
+    assert_eq!(graph.reciprocal_pair_count, 1);
+    assert!(graph.pagerank_converged);
+    assert!(graph.nodes.windows(2).all(|pair| pair[0].pagerank >= pair[1].pagerank));
+    let hub = graph.nodes.iter().find(|node| node.ip == "10.0.0.2").unwrap();
+    assert_eq!(hub.in_degree, 2);
+    assert_eq!(hub.out_degree, 1);
+    assert_eq!(hub.reciprocal_degree, 1);
+    assert_eq!(hub.bytes_in, 1_000);
+    assert_eq!(hub.bytes_out, 100);
+}

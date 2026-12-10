@@ -65,6 +65,29 @@ pub struct FanoutBurstInsight {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct GraphNodeInsight {
+    pub ip: String,
+    pub pagerank: f64,
+    pub in_degree: usize,
+    pub out_degree: usize,
+    pub reciprocal_degree: usize,
+    pub bytes_in: u64,
+    pub bytes_out: u64,
+    pub component: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GraphAnalytics {
+    pub node_count: usize,
+    pub directed_edge_count: usize,
+    pub weak_component_count: usize,
+    pub reciprocal_pair_count: usize,
+    pub pagerank_iterations: usize,
+    pub pagerank_converged: bool,
+    pub nodes: Vec<GraphNodeInsight>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Insights {
     pub total_events: u64,
     pub total_bytes: u64,
@@ -76,6 +99,7 @@ pub struct Insights {
     pub busiest_conversations: Vec<ConversationInsight>,
     pub periodic_flows: Vec<PeriodicFlowInsight>,
     pub fanout_bursts: Vec<FanoutBurstInsight>,
+    pub graph: GraphAnalytics,
 }
 
 #[derive(Default)]
@@ -104,6 +128,154 @@ struct ConversationAccumulator {
     packets: u64,
     a_to_b_bytes: u64,
     b_to_a_bytes: u64,
+}
+
+impl GraphAnalytics {
+    const DAMPING: f64 = 0.85;
+    const MAX_ITERATIONS: usize = 100;
+    const CONVERGENCE_EPSILON: f64 = 1e-12;
+
+    fn from_edges(edges: &[crate::HostEdge]) -> Self {
+        let mut nodes = BTreeSet::new();
+        let mut directed = BTreeMap::<(String, String), (u64, u64)>::new();
+        for edge in edges {
+            nodes.insert(edge.source.clone());
+            nodes.insert(edge.target.clone());
+            let totals = directed.entry((edge.source.clone(), edge.target.clone())).or_default();
+            totals.0 = totals.0.saturating_add(edge.bytes);
+            totals.1 = totals.1.saturating_add(edge.sessions);
+        }
+
+        let names: Vec<String> = nodes.into_iter().collect();
+        let indexes: BTreeMap<&str, usize> = names.iter().enumerate()
+            .map(|(index, name)| (name.as_str(), index)).collect();
+        let count = names.len();
+        if count == 0 {
+            return Self {
+                node_count: 0, directed_edge_count: 0, weak_component_count: 0,
+                reciprocal_pair_count: 0, pagerank_iterations: 0,
+                pagerank_converged: true, nodes: Vec::new(),
+            };
+        }
+
+        let mut incoming = vec![Vec::<(usize, f64)>::new(); count];
+        let mut outgoing_weight = vec![0.0f64; count];
+        let mut in_degree = vec![0usize; count];
+        let mut out_degree = vec![0usize; count];
+        let mut bytes_in = vec![0u64; count];
+        let mut bytes_out = vec![0u64; count];
+        let mut parent: Vec<usize> = (0..count).collect();
+        let mut rank = vec![1.0 / count as f64; count];
+
+        for ((source, target), (bytes, sessions)) in &directed {
+            let from = indexes[source.as_str()];
+            let to = indexes[target.as_str()];
+            let weight = if *bytes > 0 { *bytes as f64 } else { (*sessions).max(1) as f64 };
+            incoming[to].push((from, weight));
+            outgoing_weight[from] += weight;
+            out_degree[from] += 1;
+            in_degree[to] += 1;
+            bytes_out[from] = bytes_out[from].saturating_add(*bytes);
+            bytes_in[to] = bytes_in[to].saturating_add(*bytes);
+            Self::union(&mut parent, from, to);
+        }
+
+        let mut reciprocal_degree = vec![0usize; count];
+        let mut reciprocal_pair_count = 0usize;
+        for (source, target) in directed.keys() {
+            if source < target && directed.contains_key(&(target.clone(), source.clone())) {
+                let from = indexes[source.as_str()];
+                let to = indexes[target.as_str()];
+                reciprocal_degree[from] += 1;
+                reciprocal_degree[to] += 1;
+                reciprocal_pair_count += 1;
+            }
+        }
+
+        let mut pagerank_converged = false;
+        let mut pagerank_iterations = 0;
+        for iteration in 1..=Self::MAX_ITERATIONS {
+            let dangling: f64 = (0..count)
+                .filter(|index| outgoing_weight[*index] == 0.0)
+                .map(|index| rank[index])
+                .sum();
+            let base = (1.0 - Self::DAMPING) / count as f64
+                + Self::DAMPING * dangling / count as f64;
+            let mut next = vec![base; count];
+            for target in 0..count {
+                for (source, weight) in &incoming[target] {
+                    next[target] += Self::DAMPING * rank[*source] * weight / outgoing_weight[*source];
+                }
+            }
+            let delta: f64 = next.iter().zip(&rank).map(|(left, right)| (left - right).abs()).sum();
+            rank = next;
+            pagerank_iterations = iteration;
+            if delta <= Self::CONVERGENCE_EPSILON {
+                pagerank_converged = true;
+                break;
+            }
+        }
+
+        let mut component_minimum = BTreeMap::<usize, usize>::new();
+        for index in 0..count {
+            let root = Self::find(&mut parent, index);
+            component_minimum.entry(root)
+                .and_modify(|minimum| *minimum = (*minimum).min(index))
+                .or_insert(index);
+        }
+        let mut component_ids: Vec<(usize, usize)> = component_minimum.into_iter()
+            .map(|(root, minimum)| (root, minimum)).collect();
+        component_ids.sort_by_key(|(_, minimum)| *minimum);
+        let component_lookup: BTreeMap<usize, usize> = component_ids.into_iter()
+            .enumerate().map(|(id, (root, _))| (root, id)).collect();
+
+        let mut node_insights: Vec<GraphNodeInsight> = (0..count).map(|index| {
+            let root = Self::find(&mut parent, index);
+            GraphNodeInsight {
+                ip: names[index].clone(),
+                pagerank: rank[index],
+                in_degree: in_degree[index],
+                out_degree: out_degree[index],
+                reciprocal_degree: reciprocal_degree[index],
+                bytes_in: bytes_in[index],
+                bytes_out: bytes_out[index],
+                component: component_lookup[&root],
+            }
+        }).collect();
+        node_insights.sort_by(|left, right| {
+            right.pagerank.total_cmp(&left.pagerank).then_with(|| left.ip.cmp(&right.ip))
+        });
+
+        Self {
+            node_count: count,
+            directed_edge_count: directed.len(),
+            weak_component_count: component_lookup.len(),
+            reciprocal_pair_count,
+            pagerank_iterations,
+            pagerank_converged,
+            nodes: node_insights,
+        }
+    }
+
+    fn find(parent: &mut [usize], mut node: usize) -> usize {
+        let mut root = node;
+        while parent[root] != root { root = parent[root]; }
+        while parent[node] != node {
+            let next = parent[node];
+            parent[node] = root;
+            node = next;
+        }
+        root
+    }
+
+    fn union(parent: &mut [usize], left: usize, right: usize) {
+        let left_root = Self::find(parent, left);
+        let right_root = Self::find(parent, right);
+        if left_root != right_root {
+            let (low, high) = if left_root < right_root { (left_root, right_root) } else { (right_root, left_root) };
+            parent[high] = low;
+        }
+    }
 }
 
 impl Insights {
@@ -305,6 +477,7 @@ impl Insights {
             busiest_conversations: conversation_stats,
             periodic_flows,
             fanout_bursts,
+            graph: GraphAnalytics::from_edges(&analysis.edges),
         }
     }
 }
