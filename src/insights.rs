@@ -132,8 +132,8 @@ struct ConversationAccumulator {
 
 impl GraphAnalytics {
     const DAMPING: f64 = 0.85;
-    const MAX_ITERATIONS: usize = 100;
-    const CONVERGENCE_EPSILON: f64 = 1e-12;
+    const MAX_ITERATIONS: usize = 200;
+    const CONVERGENCE_EPSILON: f64 = 1e-10;
 
     pub(crate) fn from_edges(edges: &[crate::HostEdge]) -> Self {
         let mut nodes = BTreeSet::new();
@@ -310,12 +310,12 @@ impl Insights {
             if session.a_to_b_packets > 0 {
                 hosts.get_mut(&a.ip).expect("host accumulator exists").outbound_peers.insert(b.ip.clone());
                 hosts.get_mut(&b.ip).expect("host accumulator exists").inbound_peers.insert(a.ip.clone());
-                outbound.entry(a.ip.clone().or_default().push((session.started_at_ms, b.ip.clone(), session.a_to_b_bytes));
+                outbound.entry(a.ip.clone()).or_default().push((session.started_at_ms, b.ip.clone(), session.a_to_b_bytes));
             }
             if session.b_to_a_packets > 0 {
                 hosts.get_mut(&b.ip).expect("host accumulator exists").outbound_peers.insert(a.ip.clone());
                 hosts.get_mut(&a.ip).expect("host accumulator exists").inbound_peers.insert(b.ip.clone());
-                outbound.entry(b.ip.clone().or_default().push((session.started_at_ms, a.ip.clone(), session.b_to_a_bytes));
+                outbound.entry(b.ip.clone()).or_default().push((session.started_at_ms, a.ip.clone(), session.b_to_a_bytes));
             }
 
             let protocol = protocols.entry(session.protocol.clone()).or_default();
