@@ -3,6 +3,9 @@ use serde::Serialize;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
+const FANOUT_WINDOW_MS: i64 = 10_000;
+const MIN_FANOUT_PEERS: usize = 10;
+
 const TOP_LIMIT: usize = 50;
 const MIN_PERIODIC_SESSIONS: usize = 5;
 const MAX_PERIODIC_INTERVAL_CV: f64 = 0.10;
@@ -49,6 +52,16 @@ pub struct PeriodicFlowInsight {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct FanoutBurstInsight {
+    pub host: String,
+    pub started_at_ms: i64,
+    pub ended_at_ms: i64,
+    pub unique_peers: usize,
+    pub sessions: usize,
+    pub bytes_out: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Insights {
     pub total_events: u64,
     pub total_bytes: u64,
@@ -59,6 +72,7 @@ pub struct Insights {
     pub protocols: Vec<ProtocolInsight>,
     pub busiest_conversations: Vec<ConversationInsight>,
     pub periodic_flows: Vec<PeriodicFlowInsight>,
+    pub fanout_bursts: Vec<FanoutBurstInsight>,
 }
 
 #[derive(Default)]
@@ -94,6 +108,7 @@ impl Insights {
         let mut conversations: BTreeMap<(Endpoint, Endpoint, String), ConversationAccumulator> =
             BTreeMap::new();
         let mut flow_times: BTreeMap<(Endpoint, Endpoint, String), Vec<i64>> = BTreeMap::new();
+        let mut outbound: BTreeMap<String, Vec<(i64, String, u64)>> = BTreeMap::new();
 
         for session in &analysis.sessions {
             let a = &session.endpoint_a;
@@ -114,6 +129,13 @@ impl Insights {
             host_b.bytes_in = host_b.bytes_in.saturating_add(session.a_to_b_bytes);
             host_b.packets_out = host_b.packets_out.saturating_add(session.b_to_a_packets);
             host_b.packets_in = host_b.packets_in.saturating_add(session.a_to_b_packets);
+
+            if session.a_to_b_packets > 0 {
+                outbound.entry(a.ip.clone()).or_default().push((session.started_at_ms, b.ip.clone(), session.a_to_b_bytes));
+            }
+            if session.b_to_a_packets > 0 {
+                outbound.entry(b.ip.clone()).or_default().push((session.started_at_ms, a.ip.clone(), session.b_to_a_bytes));
+            }
 
             let protocol = protocols.entry(session.protocol.clone()).or_default();
             protocol.sessions = protocol.sessions.saturating_add(1);
@@ -229,6 +251,35 @@ impl Insights {
                 .then_with(|| left.protocol.cmp(&right.protocol))
         });
 
+        let mut fanout_bursts = Vec::new();
+        for (host, mut records) in outbound {
+            records.sort_by_key(|record| record.0);
+            let mut left = 0usize;
+            let mut peer_counts = BTreeMap::<String, usize>::new();
+            let mut bytes_out = 0u64;
+            for right in 0..records.len() {
+                let (timestamp, peer, bytes) = &records[right];
+                *peer_counts.entry(peer.clone()).or_default() += 1;
+                bytes_out = bytes_out.saturating_add(*bytes);
+                while *timestamp - records[left].0 > FANOUT_WINDOW_MS {
+                    let (_, old_peer, old_bytes) = &records[left];
+                    if let Some(count) = peer_counts.get_mut(old_peer) {
+                        *count -= 1;
+                        if *count == 0 { peer_counts.remove(old_peer); }
+                    }
+                    bytes_out = bytes_out.saturating_sub(*old_bytes);
+                    left += 1;
+                }
+                if peer_counts.len() >= MIN_FANOUT_PEERS {
+                    fanout_bursts.push(FanoutBurstInsight { host: host.clone(), started_at_ms: records[left].0, ended_at_ms: *timestamp, unique_peers: peer_counts.len(), sessions: right - left + 1, bytes_out });
+                    left = right + 1;
+                    peer_counts.clear();
+                    bytes_out = 0;
+                }
+            }
+        }
+        fanout_bursts.sort_by(|left, right| left.started_at_ms.cmp(&right.started_at_ms).then_with(|| left.host.cmp(&right.host)));
+
         Self {
             total_events: analysis.total_events,
             total_bytes: analysis.total_bytes,
@@ -239,6 +290,7 @@ impl Insights {
             protocols: protocol_stats,
             busiest_conversations: conversation_stats,
             periodic_flows,
+            fanout_bursts,
         }
     }
 }
