@@ -7,8 +7,8 @@ const FANOUT_WINDOW_MS: i64 = 10_000;
 const MIN_FANOUT_PEERS: usize = 10;
 
 const TOP_LIMIT: usize = 50;
-const MIN_PERIODIC_SESSIONS: usize = 5;
-const MAX_PERIODIC_INTERVAL_CV: f64 = 0.10;
+pub(crate) const MIN_PERIODIC_SESSIONS: usize = 5;
+pub(crate) const MAX_PERIODIC_INTERVAL_CV: f64 = 0.10;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct HostInsight {
@@ -82,6 +82,8 @@ pub struct GraphAnalytics {
     pub directed_edge_count: usize,
     pub weak_component_count: usize,
     pub reciprocal_pair_count: usize,
+    pub strongly_connected_component_count: usize,
+    pub largest_strong_component_size: usize,
     pub pagerank_iterations: usize,
     pub pagerank_converged: bool,
     pub nodes: Vec<GraphNodeInsight>,
@@ -159,6 +161,7 @@ impl GraphAnalytics {
         }
 
         let mut incoming = vec![Vec::<(usize, f64)>::new(); count];
+        let mut outgoing_neighbors = vec![Vec::<usize>::new(); count];
         let mut outgoing_weight = vec![0.0f64; count];
         let mut in_degree = vec![0usize; count];
         let mut out_degree = vec![0usize; count];
@@ -172,6 +175,7 @@ impl GraphAnalytics {
             let to = indexes[target.as_str()];
             let weight = if *bytes > 0 { *bytes as f64 } else { (*sessions).max(1) as f64 };
             incoming[to].push((from, weight));
+            outgoing_neighbors[from].push(to);
             outgoing_weight[from] += weight;
             out_degree[from] += 1;
             in_degree[to] += 1;
@@ -190,6 +194,47 @@ impl GraphAnalytics {
                 reciprocal_degree[to] += 1;
                 reciprocal_pair_count += 1;
             }
+        }
+
+        let mut visited = vec![false; count];
+        let mut finish_order = Vec::with_capacity(count);
+        for start in 0..count {
+            if visited[start] { continue; }
+            visited[start] = true;
+            let mut stack = vec![(start, 0usize)];
+            while let Some((node, edge_index)) = stack.last().copied() {
+                if edge_index < outgoing_neighbors[node].len() {
+                    let next = outgoing_neighbors[node][edge_index];
+                    stack.last_mut().expect("DFS stack is non-empty").1 += 1;
+                    if !visited[next] {
+                        visited[next] = true;
+                        stack.push((next, 0));
+                    }
+                } else {
+                    finish_order.push(node);
+                    stack.pop();
+                }
+            }
+        }
+        let mut assigned = vec![false; count];
+        let mut strongly_connected_component_count = 0usize;
+        let mut largest_strong_component_size = 0usize;
+        for start in finish_order.into_iter().rev() {
+            if assigned[start] { continue; }
+            strongly_connected_component_count += 1;
+            let mut component_size = 0usize;
+            let mut stack = vec![start];
+            assigned[start] = true;
+            while let Some(node) = stack.pop() {
+                component_size += 1;
+                for (predecessor, _) in &incoming[node] {
+                    if !assigned[*predecessor] {
+                        assigned[*predecessor] = true;
+                        stack.push(*predecessor);
+                    }
+                }
+            }
+            largest_strong_component_size = largest_strong_component_size.max(component_size);
         }
 
         let mut pagerank_converged = false;
@@ -250,6 +295,8 @@ impl GraphAnalytics {
             directed_edge_count: directed.len(),
             weak_component_count: component_lookup.len(),
             reciprocal_pair_count,
+            strongly_connected_component_count,
+            largest_strong_component_size,
             pagerank_iterations,
             pagerank_converged,
             nodes: node_insights,

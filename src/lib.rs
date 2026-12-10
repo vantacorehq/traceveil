@@ -189,6 +189,7 @@ pub struct StreamingAnalysis {
     pub edges: Vec<HostEdge>,
     pub metrics: CaptureMetrics,
     pub graph: insights::GraphAnalytics,
+    pub periodic_flows: Vec<insights::PeriodicFlowInsight>,
 }
 
 #[derive(Debug, Default)]
@@ -363,6 +364,45 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
     })
 }
 
+#[derive(Default)]
+struct PeriodicAccumulator {
+    sessions: usize,
+    last_started_at_ms: Option<i64>,
+    interval_mean_ms: f64,
+    interval_m2: f64,
+}
+
+impl PeriodicAccumulator {
+    fn observe(&mut self, started_at_ms: i64) -> anyhow::Result<()> {
+        if let Some(previous) = self.last_started_at_ms {
+            let interval = started_at_ms.checked_sub(previous)
+                .ok_or_else(|| anyhow::anyhow!("session start order regressed for a flow"))? as f64;
+            self.sessions += 1;
+            let delta = interval - self.interval_mean_ms;
+            self.interval_mean_ms += delta / (self.sessions - 1) as f64;
+            self.interval_m2 += delta * (interval - self.interval_mean_ms);
+        } else {
+            self.sessions = 1;
+        }
+        self.last_started_at_ms = Some(started_at_ms);
+        Ok(())
+    }
+
+    fn finish(&self, endpoint_a: Endpoint, endpoint_b: Endpoint, protocol: String) -> Option<insights::PeriodicFlowInsight> {
+        let interval_count = self.sessions.saturating_sub(1);
+        if self.sessions < insights::MIN_PERIODIC_SESSIONS || interval_count == 0 || self.interval_mean_ms <= 0.0 {
+            return None;
+        }
+        let variance = self.interval_m2 / interval_count as f64;
+        let coefficient_of_variation = variance.sqrt() / self.interval_mean_ms;
+        (coefficient_of_variation <= insights::MAX_PERIODIC_INTERVAL_CV).then_some(insights::PeriodicFlowInsight {
+            endpoint_a, endpoint_b, protocol, sessions: self.sessions,
+            mean_interval_ms: self.interval_mean_ms,
+            coefficient_of_variation,
+        })
+    }
+}
+
 /// Analyze a capture without retaining completed sessions or an unbounded anomaly list.
 /// Memory is proportional to active flows, distinct directed edges and a fixed 100-anomaly sample.
 pub fn analyze_reader_streaming<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow::Result<StreamingAnalysis> {
@@ -371,14 +411,22 @@ pub fn analyze_reader_streaming<R: BufRead>(reader: R, config: &AnalyzerConfig) 
     let mut anomaly_count = 0u64;
     let mut edge_totals = BTreeMap::new();
     let mut sessions = 0u64;
+    let mut periodic = BTreeMap::<(Endpoint, Endpoint, String), PeriodicAccumulator>::new();
     let totals = process_reader(reader, config, |session| {
         sessions = sessions.saturating_add(1);
+        let flow_key = (session.endpoint_a.clone(), session.endpoint_b.clone(), session.protocol.clone());
+        periodic.entry(flow_key).or_default().observe(session.started_at_ms)?;
         aggregate_session(&session, config.burst_bytes, &mut anomaly_samples, &mut anomaly_count, &mut edge_totals, ANOMALY_SAMPLE_LIMIT);
         Ok(())
     })?;
     anomaly_samples.sort_by_key(|anomaly| anomaly.started_at_ms);
     let edges = finish_edges(edge_totals);
     let graph = insights::GraphAnalytics::from_edges(&edges);
+    let mut periodic_flows: Vec<_> = periodic.into_iter().filter_map(|((endpoint_a, endpoint_b, protocol), stats)| stats.finish(endpoint_a, endpoint_b, protocol)).collect();
+    periodic_flows.sort_by(|left, right| left.coefficient_of_variation.total_cmp(&right.coefficient_of_variation)
+        .then_with(|| left.endpoint_a.cmp(&right.endpoint_a))
+        .then_with(|| left.endpoint_b.cmp(&right.endpoint_b))
+        .then_with(|| left.protocol.cmp(&right.protocol)));
     Ok(StreamingAnalysis {
         total_events: totals.total_events,
         total_bytes: totals.total_bytes,
@@ -389,6 +437,7 @@ pub fn analyze_reader_streaming<R: BufRead>(reader: R, config: &AnalyzerConfig) 
         edges,
         metrics: CaptureMetrics { peak_active_flows: totals.peak_active_flows, idle_expired_flows: totals.idle_expired_flows, expiry_heap_peak_entries: totals.expiry_heap_peak_entries, expiry_heap_compactions: totals.expiry_heap_compactions },
         graph,
+        periodic_flows,
     })
 }
 

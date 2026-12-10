@@ -70,3 +70,30 @@ fn streaming_anomaly_samples_are_deterministic_when_flows_finish_at_eof() {
     );
     assert_eq!(first.anomaly_samples.len(), 100);
 }
+
+#[test]
+fn streaming_periodic_flow_correlation_matches_batch_insights() {
+    let mut records = Vec::new();
+    for timestamp in [1_000, 2_000, 3_000, 4_000, 5_000, 6_000] {
+        records.push((timestamp, "10.0.0.1", "192.0.2.1", 10_001));
+    }
+    for timestamp in [1_000, 2_000, 3_000, 4_000, 9_000, 14_000] {
+        records.push((timestamp, "10.0.0.2", "192.0.2.2", 10_002));
+    }
+    records.sort_by_key(|record| record.0);
+    let input = records.into_iter().map(|(timestamp, source, target, port)| {
+        format!(
+            "{{\\"timestamp_ms\\":{timestamp},\\"src_ip\\":\\"{source}\\",\\"src_port\\":{port},\\"dst_ip\\":\\"{target}\\",\\"dst_port\\":443,\\"protocol\\":\\"TCP\\",\\"bytes\\":100}}"
+        )
+    }).collect::<Vec<_>>().join("\n");
+    let config = AnalyzerConfig { idle_timeout_ms: 100, burst_bytes: u64::MAX };
+    let full = analyze_reader(Cursor::new(input.clone()), &config).unwrap();
+    let streamed = analyze_reader_streaming(Cursor::new(input), &config).unwrap();
+    let batch = traceveil::Insights::from_analysis(&full);
+    assert_eq!(
+        serde_json::to_value(&streamed.periodic_flows).unwrap(),
+        serde_json::to_value(&batch.periodic_flows).unwrap()
+    );
+    assert_eq!(streamed.periodic_flows.len(), 1);
+    assert_eq!(streamed.periodic_flows[0].mean_interval_ms, 1_000.0);
+}
