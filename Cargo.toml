@@ -17,6 +17,11 @@ path = "src/lib.rs"
 name = "traceveil"
 path = "src/main.rs"
 
+[[bench]]
+name = "throughput"
+path = "benches/throughput.rs"
+harness = false
+
 [dependencies]
 anyhow = "1.0"
 clap = { version = "4.5", features = ["derive"] }
