@@ -102,3 +102,47 @@ fn cli_exports_outbound_fanout_bursts() {
     assert_eq!(insights["fanout_bursts"][0]["sessions"], 10);
     assert_eq!(insights["fanout_bursts"][0]["bytes_out"], 1_280);
 }
+
+
+#[test]
+fn cli_stream_summary_emits_bounded_history_report() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("capture.jsonl");
+    let output_path = directory.path().join("summary.json");
+    let mut capture = String::new();
+    for index in 0..250u64 {
+        let event = serde_json::json!({
+            "timestamp_ms": index * 2,
+            "src_ip": format!("10.0.{}.{}", index / 250, index % 250 + 1),
+            "src_port": 20_000 + index as u16,
+            "dst_ip": "192.0.2.1",
+            "dst_port": 443,
+            "protocol": "TCP",
+            "bytes": 2_000
+        });
+        capture.push_str(&format!("{event}\\n"));
+    }
+    fs::write(&input, capture).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_traceveil"))
+        .arg("analyze").arg(&input).arg("--stream-summary")
+        .arg("--json-out").arg(&output_path).output().unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let summary: serde_json::Value = serde_json::from_slice(&fs::read(output_path).unwrap()).unwrap();
+    assert_eq!(summary["total_events"], 250);
+    assert_eq!(summary["sessions"], 250);
+    assert_eq!(summary["anomaly_count"], 250);
+    assert_eq!(summary["anomaly_samples"].as_array().unwrap().len(), 100);
+    assert_eq!(summary["graph"]["node_count"], 251);
+    assert!(summary.get("sessions_history").is_none());
+}
+
+#[test]
+fn cli_rejects_stream_summary_with_session_exports() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("capture.jsonl");
+    fs::write(&input, "").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_traceveil"))
+        .arg("analyze").arg(&input).arg("--stream-summary").arg("--timeline-out")
+        .arg(directory.path().join("timeline.csv")).output().unwrap();
+    assert!(!result.status.success());
+}

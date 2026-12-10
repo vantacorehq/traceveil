@@ -198,7 +198,7 @@ struct EngineTotals {
 }
 
 fn aggregate_session(
-    session: Session,
+    session: &Session,
     burst_bytes: u64,
     anomalies: &mut Vec<Anomaly>,
     anomaly_count: &mut u64,
@@ -324,7 +324,7 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
     let mut anomaly_count = 0;
     let mut edge_totals = BTreeMap::new();
     for session in &sessions {
-        aggregate_session(session.clone(), config.burst_bytes, &mut anomalies, &mut anomaly_count, &mut edge_totals, usize::MAX);
+        aggregate_session(session, config.burst_bytes, &mut anomalies, &mut anomaly_count, &mut edge_totals, usize::MAX);
     }
     anomalies.sort_by_key(|anomaly| anomaly.started_at_ms);
     Ok(Analysis {
@@ -348,7 +348,7 @@ pub fn analyze_reader_streaming<R: BufRead>(reader: R, config: &AnalyzerConfig) 
     let mut sessions = 0u64;
     let totals = process_reader(reader, config, |session| {
         sessions = sessions.saturating_add(1);
-        aggregate_session(session, config.burst_bytes, &mut anomaly_samples, &mut anomaly_count, &mut edge_totals, ANOMALY_SAMPLE_LIMIT);
+        aggregate_session(&session, config.burst_bytes, &mut anomaly_samples, &mut anomaly_count, &mut edge_totals, ANOMALY_SAMPLE_LIMIT);
         Ok(())
     })?;
     anomaly_samples.sort_by_key(|anomaly| anomaly.started_at_ms);

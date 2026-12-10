@@ -135,7 +135,7 @@ impl GraphAnalytics {
     const MAX_ITERATIONS: usize = 100;
     const CONVERGENCE_EPSILON: f64 = 1e-12;
 
-    fn from_edges(edges: &[crate::HostEdge]) -> Self {
+    pub(crate) fn from_edges(edges: &[crate::HostEdge]) -> Self {
         let mut nodes = BTreeSet::new();
         let mut directed = BTreeMap::<(String, String), (u64, u64)>::new();
         for edge in edges {

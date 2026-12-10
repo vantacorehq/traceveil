@@ -12,6 +12,7 @@ Traceveil reconstructs bidirectional network sessions from newline-delimited flo
 - Outbound fan-out burst analysis: identifies hosts contacting at least 10 distinct peers within a 10-second window.
 - Directed graph analytics: weighted PageRank, weakly connected components, in/out degree, reciprocal peer degree and directional byte totals.
 - JSON analysis, GraphML, CSV timeline, ranked host/protocol insights and a self-contained interactive HTML graph.
+- Bounded-memory summary mode: finalized sessions are aggregated immediately; completed session history is not retained and anomaly output is capped to 100 samples.
 - A reusable Rust library as well as the command-line interface.
 
 ## Build
@@ -38,10 +39,11 @@ Required fields are `timestamp_ms`, `src_ip`, `src_port`, `dst_ip`, `dst_port`, 
 ```sh
 traceveil analyze capture.jsonl --json-out report.json --graphml-out flows.graphml --timeline-out timeline.csv --html-out flows.html --insights-out insights.json
 cat capture.jsonl | traceveil analyze - --burst-bytes 250000
+traceveil analyze capture.jsonl --stream-summary --json-out summary.json
 traceveil analyze capture.jsonl --idle-timeout-ms 60000 --burst-bytes 5000000
 ```
 
-The CSV timeline contains one chronologically ordered row per reconstructed session, including duration and directional byte totals. The JSON report contains reconstructed `sessions`, detected `anomalies`, directed host `edges`, capture counters and lifecycle metrics (`peak_active_flows`, `idle_expired_flows`). GraphML output can be opened by graph-analysis tools such as Gephi and yEd. The standalone HTML graph runs locally in a browser. The insights export ranks hosts by bidirectional traffic, breaks down protocols, identifies the busiest endpoint conversations, detects repeated flows with low-variance reconnect intervals, reports outbound fan-out bursts, and computes weighted PageRank plus weak-component and reciprocal-link structure for the directed host graph.
+The CSV timeline contains one chronologically ordered row per reconstructed session, including duration and directional byte totals. The full JSON report contains reconstructed `sessions`, detected `anomalies`, directed host `edges`, capture counters and lifecycle metrics (`peak_active_flows`, `idle_expired_flows`). GraphML output can be opened by graph-analysis tools such as Gephi and yEd. The standalone HTML graph runs locally in a browser. `--stream-summary` emits aggregate counters, directed edges, weighted graph analytics and up to 100 anomaly samples without retaining the completed session history; it cannot be combined with session-history exports. The insights export ranks hosts by bidirectional traffic, breaks down protocols, identifies the busiest endpoint conversations, detects repeated flows with low-variance reconnect intervals, reports outbound fan-out bursts, and computes weighted PageRank plus weak-component and reciprocal-link structure for the directed host graph.
 
 ## Library
 

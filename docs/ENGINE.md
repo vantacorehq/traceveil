@@ -21,7 +21,7 @@ Let N be input events, A the maximum simultaneously active flows, S completed se
 - Expiring K sessions: O(K log A).
 - Session ordering: O(S log S).
 - Directed-edge aggregation: O(S log E) with ordered aggregation.
-- Session and result storage: O(A + S + E).
+- Full-analysis session and result storage: O(A + S + E). The `analyze_reader_streaming` API instead retains O(A + E + V) state plus a fixed 100-anomaly sample; it does not retain completed sessions. `V` is the number of distinct graph hosts and `E` the number of distinct directed host/protocol edges.
 
 Input is read incrementally and the complete input file is never buffered as one string. Completed sessions remain in memory because the current report includes session-level JSON, timeline and insight outputs.
 
@@ -47,3 +47,12 @@ This is a traffic-shape indicator, not a verdict: update services, proxies, moni
 ## Directed host degree
 
 Per-host insights distinguish inbound and outbound peer sets using observed packet direction. `unique_peers_in` counts distinct source IPs that sent packets to the host; `unique_peers_out` counts distinct destination IPs the host sent packets to. `reciprocal_peers` is the intersection of those sets: peers observed in both directions. These are IP-level graph degrees, not transport connection counts; hosts behind NAT and asymmetric capture points can affect interpretation.
+
+
+## Bounded-memory summary path
+
+The engine has one event-processing core with a session-finalization callback. The full analysis API collects finalized sessions for timeline and per-session exports. The streaming summary API consumes each finalized session immediately into directional edge totals and anomaly counters, retaining only 100 representative anomalies. Its memory use is independent of the number of completed sessions for a fixed topology; active flow state and distinct graph edges still consume memory. The CLI exposes this path as `--stream-summary`, and rejects history-dependent exports in that mode.
+
+## Directed graph algorithms
+
+Host-level directed edges are collapsed across transport protocols for structural analysis. Weighted PageRank uses observed bytes as edge weight (session count is the fallback when byte totals are zero), redistributes dangling-node rank uniformly, and stops on an L1 rank delta threshold or 100 iterations. Weakly connected components use a disjoint-set union structure. Reciprocal degree counts neighbors for which both directed edges exist. All node ordering and component identifiers are deterministic.
