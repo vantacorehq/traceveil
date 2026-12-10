@@ -44,3 +44,41 @@ fn top_lists_are_bounded_without_losing_exact_cardinality() {
     assert_eq!(insights.top_talkers.len(), 50);
     assert_eq!(insights.busiest_conversations.len(), 50);
 }
+
+#[test]
+fn detects_regular_reconnects_and_rejects_irregular_intervals() {
+    let mut records = Vec::new();
+    for timestamp in [1_000, 2_000, 3_000, 4_000, 5_000, 6_000] {
+        records.push((timestamp, 1u8));
+    }
+    for timestamp in [1_000, 2_000, 3_000, 4_000, 9_000, 14_000] {
+        records.push((timestamp, 2u8));
+    }
+    records.sort_unstable();
+
+    let input = records
+        .into_iter()
+        .map(|(timestamp, flow)| {
+            let host = if flow == 1 { "10.0.0.1" } else { "10.0.0.2" };
+            let peer = if flow == 1 { "192.0.2.1" } else { "192.0.2.2" };
+            format!(
+                "{{\"timestamp_ms\":{},\"src_ip\":\"{}\",\"src_port\":{},\"dst_ip\":\"{}\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":100}}",
+                timestamp, host, 10_000 + flow as u16, peer
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let analysis = analyze_reader(
+        Cursor::new(input),
+        &AnalyzerConfig { idle_timeout_ms: 100, burst_bytes: 10_000 },
+    ).unwrap();
+    let insights = Insights::from_analysis(&analysis);
+
+    assert_eq!(analysis.sessions.len(), 12);
+    assert_eq!(insights.periodic_flows.len(), 1);
+    assert_eq!(insights.periodic_flows[0].endpoint_a.ip, "10.0.0.1");
+    assert_eq!(insights.periodic_flows[0].sessions, 6);
+    assert_eq!(insights.periodic_flows[0].mean_interval_ms, 1_000.0);
+    assert_eq!(insights.periodic_flows[0].coefficient_of_variation, 0.0);
+}
