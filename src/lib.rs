@@ -236,7 +236,7 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         source, target, protocol, sessions: totals.sessions, bytes: totals.bytes, packets: totals.packets,
     }).collect();
 
-    anomalies.sort_by(|a, b| a.started_at_ms.cmp(&b.started_at_ms));
+    anomalies.sort_by_key(|anomaly| anomaly.started_at_ms);
     Ok(Analysis { sessions, anomalies, edges, total_events, total_bytes, total_packets })
 }
 
