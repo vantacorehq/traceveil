@@ -7,7 +7,10 @@ use traceveil::{analyze_reader, write_graphml, write_timeline_csv, AnalyzerConfi
 
 #[derive(Parser)]
 #[command(name = "traceveil", version, about = "Streaming network-flow analysis and session reconstruction")]
-struct Cli { #[command(subcommand)] command: Command }
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
 
 #[derive(Subcommand)]
 enum Command {
@@ -16,13 +19,20 @@ enum Command {
         /// Input JSONL file. Use '-' to read from stdin.
         input: PathBuf,
         /// Write the complete analysis as JSON to this path.
-        #[arg(long)] json_out: Option<PathBuf>,
+        #[arg(long)]
+        json_out: Option<PathBuf>,
         /// Write the host communication graph as GraphML.
-        #[arg(long)] graphml_out: Option<PathBuf>,\n        /// Write a chronological CSV session timeline.\n        #[arg(long)] timeline_out: Option<PathBuf>,
+        #[arg(long)]
+        graphml_out: Option<PathBuf>,
+        /// Write a chronological CSV session timeline.
+        #[arg(long)]
+        timeline_out: Option<PathBuf>,
         /// Split a flow after this much inactivity.
-        #[arg(long, default_value_t = 30_000)] idle_timeout_ms: i64,
+        #[arg(long, default_value_t = 30_000)]
+        idle_timeout_ms: i64,
         /// Flag sessions whose aggregate traffic reaches this byte count.
-        #[arg(long, default_value_t = 1_000_000)] burst_bytes: u64,
+        #[arg(long, default_value_t = 1_000_000)]
+        burst_bytes: u64,
     },
 }
 
@@ -36,6 +46,7 @@ fn main() -> anyhow::Result<()> {
                 let file = File::open(&input).with_context(|| format!("opening {}", input.display()))?;
                 analyze_reader(BufReader::new(file), &config)?
             };
+
             if let Some(path) = json_out {
                 let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
                 serde_json::to_writer_pretty(BufWriter::new(file), &analysis)?;
@@ -43,12 +54,24 @@ fn main() -> anyhow::Result<()> {
                 serde_json::to_writer_pretty(std::io::stdout().lock(), &analysis)?;
                 println!();
             }
-            if let Some(path) = timeline_out {\n                let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;\n                write_timeline_csv(&analysis, BufWriter::new(file))?;\n            }\n            if let Some(path) = graphml_out {
+
+            if let Some(path) = timeline_out {
+                let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
+                write_timeline_csv(&analysis, BufWriter::new(file))?;
+            }
+
+            if let Some(path) = graphml_out {
                 let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
                 write_graphml(&analysis, BufWriter::new(file))?;
             }
-            eprintln!("analyzed {} events, {} sessions, {} bytes, {} anomalies",
-                analysis.total_events, analysis.sessions.len(), analysis.total_bytes, analysis.anomalies.len());
+
+            eprintln!(
+                "analyzed {} events, {} sessions, {} bytes, {} anomalies",
+                analysis.total_events,
+                analysis.sessions.len(),
+                analysis.total_bytes,
+                analysis.anomalies.len()
+            );
         }
     }
     Ok(())
