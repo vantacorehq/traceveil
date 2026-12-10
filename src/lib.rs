@@ -397,10 +397,22 @@ window.addEventListener("resize",resize);resize();
 }
 
 fn csv_escape(value: &str) -> String {
-    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
-        format!("\"{}\"", value.replace('"', "\"\""))
+    let safe = if value.starts_with('=')
+        || value.starts_with('+')
+        || value.starts_with('-')
+        || value.starts_with('@')
+        || value.starts_with('\\t')
+        || value.starts_with('\\r')
+    {
+        format!("'{}", value)
     } else {
         value.to_owned()
+    };
+
+    if safe.contains(',') || safe.contains('"') || safe.contains('\\n') || safe.contains('\\r') {
+        format!("\"{}\"", safe.replace('"', "\"\""))
+    } else {
+        safe
     }
 }
 
@@ -542,6 +554,16 @@ mod tests {
         fn flush(&mut self) -> std::io::Result<()> {
             Err(std::io::Error::other("flush failure"))
         }
+    }
+
+    #[test]
+    fn timeline_csv_neutralizes_spreadsheet_formulas_in_protocol_fields() {
+        let input = r#"{"timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1000,"dst_ip":"10.0.0.2","dst_port":443,"protocol":"=SUM(1,1)","bytes":10}"#;
+        let analysis = analyze_reader(Cursor::new(input), &config()).unwrap();
+        let mut output = Vec::new();
+        write_timeline_csv(&analysis, &mut output).unwrap();
+        let csv = String::from_utf8(output).unwrap();
+        assert!(csv.contains("\"'=SUM(1,1)\""));
     }
 
     #[test]
