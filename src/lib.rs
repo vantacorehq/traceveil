@@ -446,6 +446,7 @@ fn validate_event(event: &Event, line: usize) -> anyhow::Result<()> {
     anyhow::ensure!(IpAddr::from_str(&event.src_ip).is_ok(), "line {line}: invalid src_ip");
     anyhow::ensure!(IpAddr::from_str(&event.dst_ip).is_ok(), "line {line}: invalid dst_ip");
     anyhow::ensure!(!event.protocol.trim().is_empty(), "line {line}: protocol must not be empty");
+    anyhow::ensure!(!event.protocol.chars().any(char::is_control), "line {line}: protocol must not contain control characters");
     anyhow::ensure!(event.packets > 0, "line {line}: packets must be positive");
     Ok(())
 }
@@ -544,6 +545,7 @@ canvas.addEventListener("pointermove",e=>{if(!drag)return;const dx=e.clientX-dra
  if(drag.type==="node"){const p=points.get(drag.name);p.x+=dx/scale;p.y+=dy/scale}else{pan.x+=dx;pan.y+=dy}
  drag.lastX=e.clientX;drag.lastY=e.clientY;draw()});
 canvas.addEventListener("pointerup",()=>{if(drag?.type==="node"&&!moved)selected=selected===drag.name?null:drag.name;else if(drag?.type==="pan"&&!moved)selected=null;drag=null;draw()});
+canvas.addEventListener("pointercancel",()=>{drag=null;moved=false;draw()});
 canvas.addEventListener("wheel",e=>{e.preventDefault();scale=Math.max(.25,Math.min(3,scale*(e.deltaY<0?1.1:.9)));draw()},{passive:false});
 window.addEventListener("resize",resize);resize();
 </script>

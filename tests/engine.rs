@@ -121,6 +121,7 @@ fn malformed_records_and_out_of_order_timestamps_are_rejected_with_line_context(
         r#"{"timestamp_ms":-1,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"TCP","bytes":1}"#,
         r#"{"timestamp_ms":1,"src_ip":"not-an-ip","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"TCP","bytes":1}"#,
         r#"{"timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"  ","bytes":1}"#,
+        r#"{"timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"TC\\u0001P","bytes":1}"#,
         r#"{"timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"TCP","bytes":1,"packets":0}"#,
     ];
 
