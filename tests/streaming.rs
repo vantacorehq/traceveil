@@ -65,8 +65,8 @@ fn streaming_anomaly_samples_are_deterministic_when_flows_finish_at_eof() {
     let second = analyze_reader_streaming(Cursor::new(input), &config).unwrap();
     assert_eq!(first.anomaly_count, 150);
     assert_eq!(
-        serde_json::to_value(first.anomaly_samples).unwrap(),
-        serde_json::to_value(second.anomaly_samples).unwrap()
+        serde_json::to_value(&first.anomaly_samples).unwrap(),
+        serde_json::to_value(&second.anomaly_samples).unwrap()
     );
     assert_eq!(first.anomaly_samples.len(), 100);
 }
