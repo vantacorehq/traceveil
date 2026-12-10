@@ -39,8 +39,14 @@ struct FlowKey {
 
 impl FlowKey {
     fn from_event(event: &Event) -> (Self, bool) {
-        let src = Endpoint { ip: event.src_ip.clone(), port: event.src_port };
-        let dst = Endpoint { ip: event.dst_ip.clone(), port: event.dst_port };
+        let src = Endpoint {
+            ip: IpAddr::from_str(&event.src_ip).expect("validated source IP").to_string(),
+            port: event.src_port,
+        };
+        let dst = Endpoint {
+            ip: IpAddr::from_str(&event.dst_ip).expect("validated destination IP").to_string(),
+            port: event.dst_port,
+        };
         if src <= dst {
             (Self { protocol: event.protocol.to_ascii_uppercase(), low: src, high: dst }, true)
         } else {
@@ -90,7 +96,7 @@ impl Session {
     fn add(&mut self, event: &Event, a_to_b: bool) {
         self.started_at_ms = self.started_at_ms.min(event.timestamp_ms);
         self.ended_at_ms = self.ended_at_ms.max(event.timestamp_ms);
-        self.event_count += 1;
+        self.event_count = self.event_count.saturating_add(1);
         self.packets = self.packets.saturating_add(event.packets);
         self.bytes = self.bytes.saturating_add(event.bytes);
         if a_to_b {
@@ -241,7 +247,7 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         }
         if session.a_to_b_packets > 0 {
             let totals = edge_totals.entry((session.endpoint_a.ip.clone(), session.endpoint_b.ip.clone(), session.protocol.clone())).or_default();
-            totals.sessions += 1;
+            totals.sessions = totals.sessions.saturating_add(1);
             totals.bytes = totals.bytes.saturating_add(session.a_to_b_bytes);
             totals.packets = totals.packets.saturating_add(session.a_to_b_packets);
         }
