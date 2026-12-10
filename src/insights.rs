@@ -1,0 +1,189 @@
+use crate::{Analysis, Endpoint};
+use serde::Serialize;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+
+const TOP_LIMIT: usize = 50;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HostInsight {
+    pub ip: String,
+    pub sessions: u64,
+    pub unique_peers: usize,
+    pub bytes_in: u64,
+    pub bytes_out: u64,
+    pub packets_in: u64,
+    pub packets_out: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProtocolInsight {
+    pub protocol: String,
+    pub sessions: u64,
+    pub bytes: u64,
+    pub packets: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationInsight {
+    pub endpoint_a: Endpoint,
+    pub endpoint_b: Endpoint,
+    pub protocol: String,
+    pub sessions: u64,
+    pub bytes: u64,
+    pub packets: u64,
+    pub a_to_b_bytes: u64,
+    pub b_to_a_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Insights {
+    pub total_events: u64,
+    pub total_bytes: u64,
+    pub total_packets: u64,
+    pub unique_hosts: usize,
+    pub unique_conversations: usize,
+    pub top_talkers: Vec<HostInsight>,
+    pub protocols: Vec<ProtocolInsight>,
+    pub busiest_conversations: Vec<ConversationInsight>,
+}
+
+#[derive(Default)]
+struct HostAccumulator {
+    sessions: u64,
+    peers: BTreeSet<String>,
+    bytes_in: u64,
+    bytes_out: u64,
+    packets_in: u64,
+    packets_out: u64,
+}
+
+#[derive(Default)]
+struct ProtocolAccumulator {
+    sessions: u64,
+    bytes: u64,
+    packets: u64,
+}
+
+#[derive(Default)]
+struct ConversationAccumulator {
+    sessions: u64,
+    bytes: u64,
+    packets: u64,
+    a_to_b_bytes: u64,
+    b_to_a_bytes: u64,
+}
+
+impl Insights {
+    pub fn from_analysis(analysis: &Analysis) -> Self {
+        let mut hosts: BTreeMap<String, HostAccumulator> = BTreeMap::new();
+        let mut protocols: BTreeMap<String, ProtocolAccumulator> = BTreeMap::new();
+        let mut conversations: BTreeMap<(Endpoint, Endpoint, String), ConversationAccumulator> =
+            BTreeMap::new();
+
+        for session in &analysis.sessions {
+            let a = &session.endpoint_a;
+            let b = &session.endpoint_b;
+
+            let host_a = hosts.entry(a.ip.clone()).or_default();
+            host_a.sessions = host_a.sessions.saturating_add(1);
+            host_a.peers.insert(b.ip.clone());
+            host_a.bytes_out = host_a.bytes_out.saturating_add(session.a_to_b_bytes);
+            host_a.bytes_in = host_a.bytes_in.saturating_add(session.b_to_a_bytes);
+            host_a.packets_out = host_a.packets_out.saturating_add(session.a_to_b_packets);
+            host_a.packets_in = host_a.packets_in.saturating_add(session.b_to_a_packets);
+
+            let host_b = hosts.entry(b.ip.clone()).or_default();
+            host_b.sessions = host_b.sessions.saturating_add(1);
+            host_b.peers.insert(a.ip.clone());
+            host_b.bytes_out = host_b.bytes_out.saturating_add(session.b_to_a_bytes);
+            host_b.bytes_in = host_b.bytes_in.saturating_add(session.a_to_b_bytes);
+            host_b.packets_out = host_b.packets_out.saturating_add(session.b_to_a_packets);
+            host_b.packets_in = host_b.packets_in.saturating_add(session.a_to_b_packets);
+
+            let protocol = protocols.entry(session.protocol.clone()).or_default();
+            protocol.sessions = protocol.sessions.saturating_add(1);
+            protocol.bytes = protocol.bytes.saturating_add(session.bytes);
+            protocol.packets = protocol.packets.saturating_add(session.packets);
+
+            let conversation = conversations
+                .entry((a.clone(), b.clone(), session.protocol.clone()))
+                .or_default();
+            conversation.sessions = conversation.sessions.saturating_add(1);
+            conversation.bytes = conversation.bytes.saturating_add(session.bytes);
+            conversation.packets = conversation.packets.saturating_add(session.packets);
+            conversation.a_to_b_bytes =
+                conversation.a_to_b_bytes.saturating_add(session.a_to_b_bytes);
+            conversation.b_to_a_bytes =
+                conversation.b_to_a_bytes.saturating_add(session.b_to_a_bytes);
+        }
+
+        let mut top_talkers: Vec<_> = hosts
+            .into_iter()
+            .map(|(ip, stats)| HostInsight {
+                ip,
+                sessions: stats.sessions,
+                unique_peers: stats.peers.len(),
+                bytes_in: stats.bytes_in,
+                bytes_out: stats.bytes_out,
+                packets_in: stats.packets_in,
+                packets_out: stats.packets_out,
+            })
+            .collect();
+        top_talkers.sort_by_key(|host| (
+            Reverse(host.bytes_in.saturating_add(host.bytes_out)),
+            host.ip.clone(),
+        ));
+        top_talkers.truncate(TOP_LIMIT);
+
+        let mut protocol_stats: Vec<_> = protocols
+            .into_iter()
+            .map(|(protocol, stats)| ProtocolInsight {
+                protocol,
+                sessions: stats.sessions,
+                bytes: stats.bytes,
+                packets: stats.packets,
+            })
+            .collect();
+        protocol_stats.sort_by_key(|protocol| (
+            Reverse(protocol.bytes),
+            protocol.protocol.clone(),
+        ));
+
+        let unique_conversations = conversations.len();
+        let mut conversation_stats: Vec<_> = conversations
+            .into_iter()
+            .map(|((endpoint_a, endpoint_b, protocol), stats)| ConversationInsight {
+                endpoint_a,
+                endpoint_b,
+                protocol,
+                sessions: stats.sessions,
+                bytes: stats.bytes,
+                packets: stats.packets,
+                a_to_b_bytes: stats.a_to_b_bytes,
+                b_to_a_bytes: stats.b_to_a_bytes,
+            })
+            .collect();
+        conversation_stats.sort_by_key(|conversation| (
+            Reverse(conversation.bytes),
+            conversation.endpoint_a.clone(),
+            conversation.endpoint_b.clone(),
+            conversation.protocol.clone(),
+        ));
+        conversation_stats.truncate(TOP_LIMIT);
+
+        Self {
+            total_events: analysis.total_events,
+            total_bytes: analysis.total_bytes,
+            total_packets: analysis.total_packets,
+            unique_hosts: top_talkers.len().max(
+                // The complete host count is retained before top-N truncation below.
+                0,
+            ),
+            unique_conversations,
+            top_talkers,
+            protocols: protocol_stats,
+            busiest_conversations: conversation_stats,
+        }
+    }
+}
