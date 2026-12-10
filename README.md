@@ -55,6 +55,9 @@ assert_eq!(analysis.total_events, 1);
 
 ## Design
 
+The flow-key, expiry-heap, counter and determinism invariants are documented in [Engine internals](docs/ENGINE.md).
+
+
 The analyzer keeps active flow state in memory while reading records incrementally. Completed sessions are finalized as their inactivity window expires. Results are sorted by session start time before serialization, making output stable for identical ordered input. Counters use saturating arithmetic so extreme traffic volumes cannot wrap totals.
 
 The core API accepts any `BufRead`, supporting files, standard input, buffered sockets and in-memory test fixtures. IP literals are canonicalized before flow matching, protocol identifiers are normalized, and a generation-tagged expiry heap closes idle flows globally as the timestamp watermark advances.
