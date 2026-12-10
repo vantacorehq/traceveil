@@ -44,6 +44,6 @@ fn cli_produces_json_graph_and_timeline_from_capture() {
     assert!(fs::read_to_string(graph).unwrap().contains("<edge"));
     assert!(fs::read_to_string(timeline).unwrap().contains("100,150,50,TCP"));
     let html = fs::read_to_string(html).unwrap();
-    assert!(html.contains("<canvas id=\\"graph\\">"));
+    assert!(html.contains(r#"<canvas id="graph">"#));
     assert!(html.contains("TRACEVEIL / FLOW GRAPH"));
 }
