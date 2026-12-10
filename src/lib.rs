@@ -147,6 +147,13 @@ pub struct Analysis {
     pub total_events: u64,
     pub total_bytes: u64,
     pub total_packets: u64,
+    pub metrics: CaptureMetrics,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct CaptureMetrics {
+    pub peak_active_flows: usize,
+    pub idle_expired_flows: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -179,6 +186,8 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
     let mut total_events = 0u64;
     let mut total_bytes = 0u64;
     let mut total_packets = 0u64;
+    let mut peak_active_flows = 0usize;
+    let mut idle_expired_flows = 0u64;
     let mut previous_timestamp = None;
 
     for (index, line) in reader.lines().enumerate() {
@@ -204,6 +213,7 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
             if active.get(&expired_key).is_some_and(|(_, current)| *current == token) {
                 if let Some((session, _)) = active.remove(&expired_key) {
                     sessions.push(session);
+                    idle_expired_flows = idle_expired_flows.saturating_add(1);
                 }
             }
         }
@@ -218,6 +228,7 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         }
         let deadline = i128::from(entry.0.ended_at_ms) + i128::from(config.idle_timeout_ms) + 1;
         expiry.push(Reverse((deadline, token, key.clone())));
+        peak_active_flows = peak_active_flows.max(active.len());
 
         if expiry.len() > active.len().saturating_mul(4).saturating_add(1024) {
             expiry.clear();
@@ -267,7 +278,7 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
     }).collect();
 
     anomalies.sort_by_key(|anomaly| anomaly.started_at_ms);
-    Ok(Analysis { sessions, anomalies, edges, total_events, total_bytes, total_packets })
+    Ok(Analysis { sessions, anomalies, edges, total_events, total_bytes, total_packets, metrics: CaptureMetrics { peak_active_flows, idle_expired_flows } })
 }
 
 fn validate_event(event: &Event, line: usize) -> anyhow::Result<()> {
@@ -522,6 +533,7 @@ mod tests {
     fn graphml_escapes_values_and_emits_edges() {
         let analysis = Analysis {
             sessions: vec![], anomalies: vec![], total_events: 0, total_bytes: 0, total_packets: 0,
+            metrics: CaptureMetrics::default(),
             edges: vec![HostEdge { source: "a&b".into(), target: "c".into(), protocol: "TCP".into(), sessions: 1, bytes: 42, packets: 1 }],
         };
         let mut output = Vec::new();
