@@ -9,6 +9,7 @@ fn cli_produces_json_graph_and_timeline_from_capture() {
     let graph = directory.path().join("flows.graphml");
     let timeline = directory.path().join("timeline.csv");
     let html = directory.path().join("flows.html");
+    let insights = directory.path().join("insights.json");
     fs::write(
         &input,
         concat!(
@@ -29,6 +30,8 @@ fn cli_produces_json_graph_and_timeline_from_capture() {
         .arg(&timeline)
         .arg("--html-out")
         .arg(&html)
+        .arg("--insights-out")
+        .arg(&insights)
         .output()
         .unwrap();
 
@@ -41,9 +44,14 @@ fn cli_produces_json_graph_and_timeline_from_capture() {
     assert_eq!(report["total_events"], 2);
     assert_eq!(report["sessions"].as_array().unwrap().len(), 1);
     assert_eq!(report["edges"].as_array().unwrap().len(), 2);
+    assert_eq!(report["metrics"]["peak_active_flows"], 1);
     assert!(fs::read_to_string(graph).unwrap().contains("<edge"));
     assert!(fs::read_to_string(timeline).unwrap().contains("100,150,50,TCP"));
     let html = fs::read_to_string(html).unwrap();
     assert!(html.contains(r#"<canvas id="graph">"#));
     assert!(html.contains("TRACEVEIL / FLOW GRAPH"));
+    let insights: serde_json::Value = serde_json::from_slice(&fs::read(insights).unwrap()).unwrap();
+    assert_eq!(insights["unique_hosts"], 2);
+    assert_eq!(insights["unique_conversations"], 1);
+    assert_eq!(insights["protocols"][0]["protocol"], "TCP");
 }
