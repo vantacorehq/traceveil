@@ -404,7 +404,7 @@ impl PeriodicAccumulator {
 }
 
 /// Analyze a capture without retaining completed sessions or an unbounded anomaly list.
-/// Memory is proportional to active flows, distinct directed edges and a fixed 100-anomaly sample.
+/// Memory is proportional to active flows, distinct graph edges, distinct flow keys tracked for periodicity, graph nodes and a fixed 100-anomaly sample.
 pub fn analyze_reader_streaming<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow::Result<StreamingAnalysis> {
     const ANOMALY_SAMPLE_LIMIT: usize = 100;
     let mut anomaly_samples = Vec::with_capacity(ANOMALY_SAMPLE_LIMIT);

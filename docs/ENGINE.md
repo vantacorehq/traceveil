@@ -21,7 +21,7 @@ Let N be input events, A the maximum simultaneously active flows, S completed se
 - Expiring K sessions: O(K log A).
 - Session ordering: O(S log S).
 - Directed-edge aggregation: O(S log E) with ordered aggregation.
-- Full-analysis session and result storage: O(A + S + E). The `analyze_reader_streaming` API instead retains O(A + E + V) state plus a fixed 100-anomaly sample; it does not retain completed sessions. `V` is the number of distinct graph hosts and `E` the number of distinct directed host/protocol edges.
+- Full-analysis session and result storage: O(A + S + E). The `analyze_reader_streaming` API instead retains O(A + E + V + C) state plus a fixed 100-anomaly sample, where C is the number of distinct endpoint-pair/protocol keys tracked for periodic-flow correlation. It does not retain completed session objects or event history; each tracked key has one fixed-size Welford accumulator. `V` is the number of distinct graph hosts and `E` the number of distinct directed host/protocol edges.
 
 Input is read incrementally and the complete input file is never buffered as one string. Completed sessions remain in memory because the current report includes session-level JSON, timeline and insight outputs.
 
