@@ -540,7 +540,7 @@ mod tests {
         }
 
         fn flush(&mut self) -> std::io::Result<()> {
-            Err(std::io::Error::new(std::io::ErrorKind::Other, "flush failure"))
+            Err(std::io::Error::other("flush failure"))
         }
     }
 
