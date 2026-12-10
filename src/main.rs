@@ -1,7 +1,7 @@
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use std::fs::File;
-use std::io::{BufReader, BufWriter};
+use std::io::{BufReader, BufWriter, Write};
 use std::path::PathBuf;
 use traceveil::{analyze_reader, write_graphml, write_interactive_html, write_timeline_csv, AnalyzerConfig, Insights};
 
@@ -55,10 +55,15 @@ fn main() -> anyhow::Result<()> {
 
             if let Some(path) = json_out {
                 let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
-                serde_json::to_writer_pretty(BufWriter::new(file), &analysis)?;
+                let mut writer = BufWriter::new(file);
+                serde_json::to_writer_pretty(&mut writer, &analysis)?;
+                writer.flush()?;
             } else {
-                serde_json::to_writer_pretty(std::io::stdout().lock(), &analysis)?;
-                println!();
+                let stdout = std::io::stdout();
+                let mut writer = stdout.lock();
+                serde_json::to_writer_pretty(&mut writer, &analysis)?;
+                writeln!(writer)?;
+                writer.flush()?;
             }
 
             if let Some(path) = timeline_out {
@@ -68,7 +73,9 @@ fn main() -> anyhow::Result<()> {
 
             if let Some(path) = insights_out {
                 let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
-                serde_json::to_writer_pretty(BufWriter::new(file), &Insights::from_analysis(&analysis))?;
+                let mut writer = BufWriter::new(file);
+                serde_json::to_writer_pretty(&mut writer, &Insights::from_analysis(&analysis))?;
+                writer.flush()?;
             }
 
             if let Some(path) = html_out {
