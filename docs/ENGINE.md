@@ -1,0 +1,38 @@
+## Event ordering
+
+Input timestamps are Unix epoch milliseconds and must be globally non-decreasing. Equal timestamps are valid. Negative timestamps are rejected. Out-of-order records are rejected instead of silently changing sessionization results.
+
+## Flow identity
+
+A flow key contains a whitespace-trimmed uppercase protocol and two canonical IP-and-port endpoints. Endpoints are sorted into a stable order independent of packet direction. IP literals are parsed and serialized back to canonical form, so equivalent IPv6 spellings match.
+
+## Session boundary
+
+For idle timeout T, a flow remains active while current_timestamp - last_timestamp <= T. It expires at last_timestamp + T + 1. The expiry queue is a min-heap ordered by deadline. Each flow update receives a monotonically increasing generation token; stale heap records cannot close a newer version of the flow.
+
+A hot flow can generate stale expiry entries faster than they expire. The heap is rebuilt from active flows when its size exceeds four times the active-flow count plus 1,024 entries.
+
+## Complexity
+
+Let N be input events, A the maximum simultaneously active flows, S completed sessions, and E directed host edges.
+
+- Flow lookup and update: expected O(1) hash-map work.
+- Expiry scheduling: O(log A) per event.
+- Expiring K sessions: O(K log A).
+- Session ordering: O(S log S).
+- Directed-edge aggregation: O(S log E) with ordered aggregation.
+- Session and result storage: O(A + S + E).
+
+Input is read incrementally and the complete input file is never buffered as one string. Completed sessions remain in memory because the current report includes session-level JSON, timeline and insight outputs.
+
+## Counter semantics
+
+Capture totals, session counters and aggregate counters use saturating arithmetic. Expiry deadlines use i128 so adding a timeout near the i64 timestamp boundary cannot overflow.
+
+## Determinism
+
+Flow endpoints are canonicalized, edge and insight maps use ordered keys, and sessions are sorted by start time and endpoints before serialization. Identical ordered input and configuration produce identical report ordering.
+
+## Test coverage
+
+The suite covers bidirectional merge, directional byte accounting, global idle expiry, stale-heap compaction, IPv6 canonicalization, protocol normalization, a deterministic 50,000-event differential corpus, a 10,000-event accounting stress test, CLI exports, three operating systems, strict Clippy and the declared minimum Rust version.
