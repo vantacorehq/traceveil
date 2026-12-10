@@ -51,14 +51,19 @@ fn deterministic_mixed_direction_corpus_matches_independent_session_totals() {
 
     let mut actual_bytes: Vec<_> = result.sessions.iter().map(|session| session.bytes).collect();
     let mut expected_bytes: Vec<_> = expected_bytes.into_values().collect();
+    let mut actual_packets: Vec<_> = result.sessions.iter().map(|session| session.packets).collect();
+    let mut expected_packets: Vec<_> = expected_packets.into_values().collect();
     actual_bytes.sort_unstable();
     expected_bytes.sort_unstable();
+    actual_packets.sort_unstable();
+    expected_packets.sort_unstable();
 
     assert_eq!(result.total_events, EVENTS);
     assert_eq!(result.total_bytes, total_bytes);
     assert_eq!(result.total_packets, total_packets);
     assert_eq!(result.sessions.len(), 120);
     assert_eq!(actual_bytes, expected_bytes);
+    assert_eq!(actual_packets, expected_packets);
     assert_eq!(result.sessions.iter().map(|session| session.event_count).sum::<u64>(), EVENTS);
     assert_eq!(result.sessions.iter().map(|session| session.packets).sum::<u64>(), total_packets);
     assert!(result.sessions.iter().all(|session| {
