@@ -15,6 +15,9 @@ pub struct HostInsight {
     pub ip: String,
     pub sessions: u64,
     pub unique_peers: usize,
+    pub unique_peers_in: usize,
+    pub unique_peers_out: usize,
+    pub reciprocal_peers: usize,
     pub bytes_in: u64,
     pub bytes_out: u64,
     pub packets_in: u64,
@@ -79,6 +82,8 @@ pub struct Insights {
 struct HostAccumulator {
     sessions: u64,
     peers: BTreeSet<String>,
+    inbound_peers: BTreeSet<String>,
+    outbound_peers: BTreeSet<String>,
     bytes_in: u64,
     bytes_out: u64,
     packets_in: u64,
@@ -131,10 +136,14 @@ impl Insights {
             host_b.packets_in = host_b.packets_in.saturating_add(session.a_to_b_packets);
 
             if session.a_to_b_packets > 0 {
-                outbound.entry(a.ip.clone()).or_default().push((session.started_at_ms, b.ip.clone(), session.a_to_b_bytes));
+                hosts.get_mut(&a.ip).expect("host accumulator exists").outbound_peers.insert(b.ip.clone());
+                hosts.get_mut(&b.ip).expect("host accumulator exists").inbound_peers.insert(a.ip.clone());
+                outbound.entry(a.ip.clone().or_default().push((session.started_at_ms, b.ip.clone(), session.a_to_b_bytes));
             }
             if session.b_to_a_packets > 0 {
-                outbound.entry(b.ip.clone()).or_default().push((session.started_at_ms, a.ip.clone(), session.b_to_a_bytes));
+                hosts.get_mut(&b.ip).expect("host accumulator exists").outbound_peers.insert(a.ip.clone());
+                hosts.get_mut(&a.ip).expect("host accumulator exists").inbound_peers.insert(b.ip.clone());
+                outbound.entry(b.ip.clone().or_default().push((session.started_at_ms, a.ip.clone(), session.b_to_a_bytes));
             }
 
             let protocol = protocols.entry(session.protocol.clone()).or_default();
@@ -160,6 +169,9 @@ impl Insights {
                 ip,
                 sessions: stats.sessions,
                 unique_peers: stats.peers.len(),
+                unique_peers_in: stats.inbound_peers.len(),
+                unique_peers_out: stats.outbound_peers.len(),
+                reciprocal_peers: stats.inbound_peers.intersection(&stats.outbound_peers).count(),
                 bytes_in: stats.bytes_in,
                 bytes_out: stats.bytes_out,
                 packets_in: stats.packets_in,

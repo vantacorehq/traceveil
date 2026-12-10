@@ -42,3 +42,8 @@ The suite covers bidirectional merge, directional byte accounting, global idle e
 Insights groups outbound session activity by source host and orders it by session start time. A sliding 10-second window tracks distinct destination IPs, session count and outbound bytes. A burst is emitted when at least 10 distinct peers occur in the window. The window is then closed before scanning subsequent records, preventing one dense burst from producing a row for every additional session.
 
 This is a traffic-shape indicator, not a verdict: update services, proxies, monitoring agents and distributed applications can legitimately contact many peers. Interpret it alongside protocol, destination, timing and host role. The calculation is deterministic and does not inspect packet payloads. The CLI integration suite exercises the complete JSONL-to-insights export path, including the threshold, host identity and directional byte total.
+
+
+## Directed host degree
+
+Per-host insights distinguish inbound and outbound peer sets using observed packet direction. `unique_peers_in` counts distinct source IPs that sent packets to the host; `unique_peers_out` counts distinct destination IPs the host sent packets to. `reciprocal_peers` is the intersection of those sets: peers observed in both directions. These are IP-level graph degrees, not transport connection counts; hosts behind NAT and asymmetric capture points can affect interpretation.

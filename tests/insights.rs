@@ -113,3 +113,26 @@ fn identifies_outbound_fanout_bursts_and_ignores_small_peer_sets() {
     assert_eq!(burst.started_at_ms, 500);
     assert_eq!(burst.ended_at_ms, 5_000);
 }
+
+#[test]
+fn host_degree_metrics_distinguish_inbound_outbound_and_reciprocal_peers() {
+    let input = concat!(
+        "{\"timestamp_ms\":1,\"src_ip\":\"10.0.0.1\",\"src_port\":1000,\"dst_ip\":\"10.0.0.2\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":100}\n",
+        "{\"timestamp_ms\":2,\"src_ip\":\"10.0.0.2\",\"src_port\":443,\"dst_ip\":\"10.0.0.1\",\"dst_port\":1000,\"protocol\":\"TCP\",\"bytes\":50}\n",
+        "{\"timestamp_ms\":3,\"src_ip\":\"10.0.0.3\",\"src_port\":2000,\"dst_ip\":\"10.0.0.1\",\"dst_port\":53,\"protocol\":\"UDP\",\"bytes\":25}"
+    );
+    let analysis = analyze_reader(
+        Cursor::new(input),
+        &AnalyzerConfig { idle_timeout_ms: 10, burst_bytes: u64::MAX },
+    ).unwrap();
+    let insights = Insights::from_analysis(&analysis);
+    let host_a = insights.top_talkers.iter().find(|host| host.ip == "10.0.0.1").unwrap();
+    assert_eq!(host_a.unique_peers_in, 2);
+    assert_eq!(host_a.unique_peers_out, 1);
+    assert_eq!(host_a.reciprocal_peers, 1);
+
+    let host_b = insights.top_talkers.iter().find(|host| host.ip == "10.0.0.2").unwrap();
+    assert_eq!(host_b.unique_peers_in, 1);
+    assert_eq!(host_b.unique_peers_out, 1);
+    assert_eq!(host_b.reciprocal_peers, 1);
+}
