@@ -1,7 +1,8 @@
 //! Streaming analysis of bidirectional network flow records.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::io::{BufRead, Write};
 use std::net::IpAddr;
 use std::str::FromStr;
@@ -29,7 +30,7 @@ pub struct Endpoint {
     pub port: u16,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 struct FlowKey {
     protocol: String,
     low: Endpoint,
@@ -162,7 +163,9 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
     anyhow::ensure!(config.idle_timeout_ms >= 0, "idle timeout must be non-negative");
     anyhow::ensure!(config.burst_bytes > 0, "burst threshold must be positive");
 
-    let mut active: HashMap<FlowKey, Session> = HashMap::new();
+    let mut active: HashMap<FlowKey, (Session, u64)> = HashMap::new();
+    let mut expiry: BinaryHeap<Reverse<(i128, u64, FlowKey)>> = BinaryHeap::new();
+    let mut generation = 0u64;
     let mut sessions = Vec::new();
     let mut total_events = 0u64;
     let mut total_bytes = 0u64;
@@ -185,20 +188,38 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         total_bytes = total_bytes.saturating_add(event.bytes);
         total_packets = total_packets.saturating_add(event.packets);
 
-        let expired = active.get(&key)
-            .map(|session| event.timestamp_ms.saturating_sub(session.ended_at_ms) > config.idle_timeout_ms)
-            .unwrap_or(false);
-        if expired {
-            if let Some(previous) = active.remove(&key) { sessions.push(previous); }
+        let watermark = i128::from(event.timestamp_ms);
+        while let Some(Reverse((deadline, token, expired_key))) = expiry.peek().cloned() {
+            if deadline > watermark { break; }
+            expiry.pop();
+            if active.get(&expired_key).is_some_and(|(_, current)| *current == token) {
+                if let Some((session, _)) = active.remove(&expired_key) {
+                    sessions.push(session);
+                }
+            }
         }
 
-        match active.get_mut(&key) {
-            Some(session) => session.add(&event, a_to_b),
-            None => { active.insert(key.clone(), Session::new(&key, &event, a_to_b)); }
+        generation = generation.checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("flow generation counter exhausted"))?;
+        let token = generation;
+        let entry = active.entry(key.clone()).or_insert_with(|| (Session::new(&key, &event, a_to_b), token));
+        if entry.1 != token {
+            entry.0.add(&event, a_to_b);
+            entry.1 = token;
+        }
+        let deadline = i128::from(entry.0.ended_at_ms) + i128::from(config.idle_timeout_ms) + 1;
+        expiry.push(Reverse((deadline, token, key.clone())));
+
+        if expiry.len() > active.len().saturating_mul(4).saturating_add(1024) {
+            expiry.clear();
+            for (flow_key, (session, current_token)) in &active {
+                let deadline = i128::from(session.ended_at_ms) + i128::from(config.idle_timeout_ms) + 1;
+                expiry.push(Reverse((deadline, *current_token, flow_key.clone())));
+            }
         }
     }
 
-    sessions.extend(active.into_values());
+    sessions.extend(active.into_values().map(|(session, _)| session));
     sessions.sort_by(|a, b| a.started_at_ms.cmp(&b.started_at_ms)
         .then_with(|| a.endpoint_a.cmp(&b.endpoint_a))
         .then_with(|| a.endpoint_b.cmp(&b.endpoint_b)));
