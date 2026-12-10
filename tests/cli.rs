@@ -8,6 +8,7 @@ fn cli_produces_json_graph_and_timeline_from_capture() {
     let json = directory.path().join("analysis.json");
     let graph = directory.path().join("flows.graphml");
     let timeline = directory.path().join("timeline.csv");
+    let html = directory.path().join("flows.html");
     fs::write(
         &input,
         concat!(
@@ -26,6 +27,8 @@ fn cli_produces_json_graph_and_timeline_from_capture() {
         .arg(&graph)
         .arg("--timeline-out")
         .arg(&timeline)
+        .arg("--html-out")
+        .arg(&html)
         .output()
         .unwrap();
 
@@ -40,4 +43,7 @@ fn cli_produces_json_graph_and_timeline_from_capture() {
     assert_eq!(report["edges"].as_array().unwrap().len(), 2);
     assert!(fs::read_to_string(graph).unwrap().contains("<edge"));
     assert!(fs::read_to_string(timeline).unwrap().contains("100,150,50,TCP"));
+    let html = fs::read_to_string(html).unwrap();
+    assert!(html.contains("<canvas id=\\"graph\\">"));
+    assert!(html.contains("TRACEVEIL / FLOW GRAPH"));
 }
