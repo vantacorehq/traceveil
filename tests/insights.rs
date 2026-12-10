@@ -155,6 +155,8 @@ fn graph_analytics_computes_weighted_pagerank_components_and_reciprocity() {
     assert_eq!(graph.directed_edge_count, 4);
     assert_eq!(graph.weak_component_count, 2);
     assert_eq!(graph.reciprocal_pair_count, 1);
+    assert_eq!(graph.strongly_connected_component_count, 4);
+    assert_eq!(graph.largest_strong_component_size, 2);
     assert!(graph.pagerank_converged);
     assert!(graph.nodes.windows(2).all(|pair| pair[0].pagerank >= pair[1].pagerank));
     let hub = graph.nodes.iter().find(|node| node.ip == "10.0.0.2").unwrap();
