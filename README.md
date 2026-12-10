@@ -9,7 +9,7 @@ Traceveil reconstructs bidirectional network sessions from newline-delimited flo
 - Session boundaries based on configurable inactivity windows.
 - Per-direction packet and byte accounting, protocol and flag aggregation.
 - High-volume session detection with configurable thresholds.
-- JSON analysis output and GraphML host-communication graph export.
+- JSON analysis output, GraphML export and a self-contained interactive HTML graph with node selection, drag, pan and zoom.
 - A reusable Rust library as well as the command-line interface.
 
 ## Build
@@ -34,7 +34,7 @@ Required fields are `timestamp_ms`, `src_ip`, `src_port`, `dst_ip`, `dst_port`, 
 ## CLI
 
 ```sh
-traceveil analyze capture.jsonl --json-out report.json --graphml-out flows.graphml --timeline-out timeline.csv
+traceveil analyze capture.jsonl --json-out report.json --graphml-out flows.graphml --timeline-out timeline.csv --html-out flows.html --timeline-out timeline.csv
 cat capture.jsonl | traceveil analyze - --burst-bytes 250000
 traceveil analyze capture.jsonl --idle-timeout-ms 60000 --burst-bytes 5000000
 ```
