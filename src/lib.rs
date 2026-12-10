@@ -198,6 +198,8 @@ struct EngineTotals {
     total_packets: u64,
     peak_active_flows: usize,
     idle_expired_flows: u64,
+    expiry_heap_peak_entries: usize,
+    expiry_heap_compactions: u64,
 }
 
 fn insert_anomaly_sample(samples: &mut Vec<Anomaly>, anomaly: Anomaly, limit: usize) {
@@ -385,7 +387,7 @@ pub fn analyze_reader_streaming<R: BufRead>(reader: R, config: &AnalyzerConfig) 
         anomaly_count,
         anomaly_samples,
         edges,
-        metrics: CaptureMetrics { peak_active_flows: totals.peak_active_flows, idle_expired_flows: totals.idle_expired_flows },
+        metrics: CaptureMetrics { peak_active_flows: totals.peak_active_flows, idle_expired_flows: totals.idle_expired_flows, expiry_heap_peak_entries: totals.expiry_heap_peak_entries, expiry_heap_compactions: totals.expiry_heap_compactions },
         graph,
     })
 }
