@@ -82,3 +82,34 @@ fn detects_regular_reconnects_and_rejects_irregular_intervals() {
     assert_eq!(insights.periodic_flows[0].mean_interval_ms, 1_000.0);
     assert_eq!(insights.periodic_flows[0].coefficient_of_variation, 0.0);
 }
+
+#[test]
+fn identifies_outbound_fanout_bursts_and_ignores_small_peer_sets() {
+    let mut input = String::new();
+    for index in 1..=12 {
+        let record = serde_json::json!({
+            "timestamp_ms": index * 500, "src_ip": "10.0.0.1",
+            "src_port": 20000 + index, "dst_ip": format!("192.0.2.{index}"),
+            "dst_port": 443, "protocol": "TCP", "bytes": 100
+        });
+        input.push_str(&format!("{}\n", record));
+    }
+    for index in 1..=5 {
+        let record = serde_json::json!({
+            "timestamp_ms": 7000 + index * 500, "src_ip": "10.0.0.2",
+            "src_port": 30000 + index, "dst_ip": format!("198.51.100.{index}"),
+            "dst_port": 443, "protocol": "TCP", "bytes": 50
+        });
+        input.push_str(&format!("{}\n", record));
+    }
+    let analysis = analyze_reader(Cursor::new(input), &AnalyzerConfig { idle_timeout_ms: 100, burst_bytes: u64::MAX }).unwrap();
+    let insights = Insights::from_analysis(&analysis);
+    assert_eq!(insights.fanout_bursts.len(), 1);
+    let burst = &insights.fanout_bursts[0];
+    assert_eq!(burst.host, "10.0.0.1");
+    assert_eq!(burst.unique_peers, 12);
+    assert_eq!(burst.sessions, 12);
+    assert_eq!(burst.bytes_out, 1_200);
+    assert_eq!(burst.started_at_ms, 500);
+    assert_eq!(burst.ended_at_ms, 6_000);
+}
