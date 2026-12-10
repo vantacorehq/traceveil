@@ -1,0 +1,60 @@
+# Traceveil
+
+Traceveil reconstructs bidirectional network sessions from newline-delimited flow events and produces machine-readable traffic summaries and communication graphs. It is built for repeatable analysis of large event captures without loading the input file into memory.
+
+## Capabilities
+
+- Streaming JSONL ingestion with line-specific validation.
+- Bidirectional flow correlation across source/destination direction.
+- Session boundaries based on configurable inactivity windows.
+- Per-direction packet and byte accounting, protocol and flag aggregation.
+- High-volume session detection with configurable thresholds.
+- JSON analysis output and GraphML host-communication graph export.
+- A reusable Rust library as well as the command-line interface.
+
+## Build
+
+Requires Rust 1.75 or newer.
+
+```sh
+cargo build --release
+cargo test --all-targets
+```
+
+## Event format
+
+Each non-empty line is one event. Timestamps are Unix epoch milliseconds. IP addresses must be valid IPv4 or IPv6 literals.
+
+```json
+{"timestamp_ms":1735689600000,"src_ip":"10.0.0.10","src_port":51820,"dst_ip":"203.0.113.20","dst_port":443,"protocol":"TCP","bytes":1460,"packets":1,"flags":["ACK"]}
+```
+
+Required fields are `timestamp_ms`, `src_ip`, `src_port`, `dst_ip`, `dst_port`, `protocol`, and `bytes`. `packets` defaults to 1 and `flags` defaults to an empty list. Events must be ordered by non-decreasing timestamp.
+
+## CLI
+
+```sh
+traceveil analyze capture.jsonl --json-out report.json --graphml-out flows.graphml
+cat capture.jsonl | traceveil analyze - --burst-bytes 250000
+traceveil analyze capture.jsonl --idle-timeout-ms 60000 --burst-bytes 5000000
+```
+
+The JSON report contains reconstructed `sessions`, detected `anomalies`, aggregated directed host `edges`, and capture-wide event, byte and packet counters. GraphML output can be opened by graph-analysis tools such as Gephi and yEd.
+
+## Library
+
+```rust
+use std::io::Cursor;
+use traceveil::{analyze_reader, AnalyzerConfig};
+
+let capture = br#"{"timestamp_ms":1,"src_ip":"192.0.2.1","src_port":40000,"dst_ip":"198.51.100.2","dst_port":443,"protocol":"TCP","bytes":512}"#;
+let analysis = analyze_reader(Cursor::new(capture), &AnalyzerConfig::default())?;
+assert_eq!(analysis.total_events, 1);
+# Ok::<(), anyhow::Error>(())
+```
+
+## Design
+
+The analyzer keeps active flow state in memory while reading records incrementally. Completed sessions are finalized as their inactivity window expires. Results are sorted by session start time before serialization, making output stable for identical ordered input. Counters use saturating arithmetic so extreme traffic volumes cannot wrap totals.
+
+The core API accepts any `BufRead`, supporting files, standard input, buffered sockets and in-memory test fixtures.
