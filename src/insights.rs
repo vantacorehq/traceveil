@@ -130,6 +130,7 @@ impl Insights {
                 packets_out: stats.packets_out,
             })
             .collect();
+        let unique_hosts = top_talkers.len();
         top_talkers.sort_by_key(|host| (
             Reverse(host.bytes_in.saturating_add(host.bytes_out)),
             host.ip.clone(),
@@ -176,10 +177,7 @@ impl Insights {
             total_events: analysis.total_events,
             total_bytes: analysis.total_bytes,
             total_packets: analysis.total_packets,
-            unique_hosts: top_talkers.len().max(
-                // The complete host count is retained before top-N truncation below.
-                0,
-            ),
+            unique_hosts,
             unique_conversations,
             top_talkers,
             protocols: protocol_stats,
