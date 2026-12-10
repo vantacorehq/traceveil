@@ -218,15 +218,18 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
                 threshold: config.burst_bytes,
             });
         }
-        let (source, target) = if session.a_to_b_bytes >= session.b_to_a_bytes {
-            (session.endpoint_a.ip.clone(), session.endpoint_b.ip.clone())
-        } else {
-            (session.endpoint_b.ip.clone(), session.endpoint_a.ip.clone())
-        };
-        let totals = edge_totals.entry((source, target, session.protocol.clone())).or_default();
-        totals.sessions += 1;
-        totals.bytes = totals.bytes.saturating_add(session.bytes);
-        totals.packets = totals.packets.saturating_add(session.packets);
+        if session.a_to_b_packets > 0 {
+            let totals = edge_totals.entry((session.endpoint_a.ip.clone(), session.endpoint_b.ip.clone(), session.protocol.clone())).or_default();
+            totals.sessions += 1;
+            totals.bytes = totals.bytes.saturating_add(session.a_to_b_bytes);
+            totals.packets = totals.packets.saturating_add(session.a_to_b_packets);
+        }
+        if session.b_to_a_packets > 0 {
+            let totals = edge_totals.entry((session.endpoint_b.ip.clone(), session.endpoint_a.ip.clone(), session.protocol.clone())).or_default();
+            totals.sessions += 1;
+            totals.bytes = totals.bytes.saturating_add(session.b_to_a_bytes);
+            totals.packets = totals.packets.saturating_add(session.b_to_a_packets);
+        }
     }
 
     let edges = edge_totals.into_iter().map(|((source, target, protocol), totals)| HostEdge {
@@ -244,6 +247,30 @@ fn validate_event(event: &Event, line: usize) -> anyhow::Result<()> {
     anyhow::ensure!(!event.protocol.trim().is_empty(), "line {line}: protocol must not be empty");
     anyhow::ensure!(event.packets > 0, "line {line}: packets must be positive");
     Ok(())
+}
+
+
+/// Write one CSV row per reconstructed session, ordered by session start time.
+pub fn write_timeline_csv<W: Write>(analysis: &Analysis, mut writer: W) -> anyhow::Result<()> {
+    writeln!(writer, "started_at_ms,ended_at_ms,duration_ms,protocol,endpoint_a,endpoint_b,events,packets,bytes,a_to_b_bytes,b_to_a_bytes")?;
+    for session in &analysis.sessions {
+        writeln!(writer, "{},{},{},{},{},{},{},{},{},{},{}",
+            session.started_at_ms, session.ended_at_ms, session.duration_ms(),
+            csv_escape(&session.protocol),
+            csv_escape(&format!("{}:{}", session.endpoint_a.ip, session.endpoint_a.port)),
+            csv_escape(&format!("{}:{}", session.endpoint_b.ip, session.endpoint_b.port)),
+            session.event_count, session.packets, session.bytes,
+            session.a_to_b_bytes, session.b_to_a_bytes)?;
+    }
+    Ok(())
+}
+
+fn csv_escape(value: &str) -> String {
+    if value.contains([',', '"', '\\n', '\\r']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_owned()
+    }
 }
 
 pub fn write_graphml<W: Write>(analysis: &Analysis, mut writer: W) -> anyhow::Result<()> {
