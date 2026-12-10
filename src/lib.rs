@@ -282,7 +282,7 @@ pub fn write_interactive_html<W: Write>(analysis: &Analysis, mut writer: W) -> a
         .replace('<', "\\u003c")
         .replace('>', "\\u003e")
         .replace('&', "\\u0026");
-    let mut html = String::from(r#"<!doctype html>
+    let mut html = String::from(r##"<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -347,7 +347,7 @@ window.addEventListener("resize",resize);resize();
 </script>
 </body>
 </html>
-"#);
+"##);
     html = html.replace("__TRACEVEIL_DATA__", &encoded);
     writer.write_all(html.as_bytes())?;
     Ok(())
