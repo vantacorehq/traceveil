@@ -136,6 +136,7 @@ impl GraphAnalytics {
     const DAMPING: f64 = 0.85;
     const MAX_ITERATIONS: usize = 200;
     const CONVERGENCE_EPSILON: f64 = 1e-10;
+    const PARALLEL_NODE_THRESHOLD: usize = 4_096;
 
     pub(crate) fn from_edges(edges: &[crate::HostEdge]) -> Self {
         let mut nodes = BTreeSet::new();
@@ -169,7 +170,6 @@ impl GraphAnalytics {
         let mut bytes_in = vec![0u64; count];
         let mut bytes_out = vec![0u64; count];
         let mut parent: Vec<usize> = (0..count).collect();
-        let mut rank = vec![1.0 / count as f64; count];
 
         for ((source, target), (bytes, sessions)) in &directed {
             let from = indexes[source.as_str()];
@@ -197,91 +197,32 @@ impl GraphAnalytics {
             }
         }
 
-        let mut visited = vec![false; count];
-        let mut finish_order = Vec::with_capacity(count);
-        for start in 0..count {
-            if visited[start] { continue; }
-            visited[start] = true;
-            let mut stack = vec![(start, 0usize)];
-            while let Some((node, edge_index)) = stack.last().copied() {
-                if edge_index < outgoing_neighbors[node].len() {
-                    let next = outgoing_neighbors[node][edge_index];
-                    stack.last_mut().expect("DFS stack is non-empty").1 += 1;
-                    if !visited[next] {
-                        visited[next] = true;
-                        stack.push((next, 0));
-                    }
-                } else {
-                    finish_order.push(node);
-                    stack.pop();
-                }
-            }
-        }
-        let mut assigned = vec![false; count];
-        let mut strongly_connected_component_count = 0usize;
-        let mut largest_strong_component_size = 0usize;
-        for start in finish_order.into_iter().rev() {
-            if assigned[start] { continue; }
-            strongly_connected_component_count += 1;
-            let mut component_size = 0usize;
-            let mut stack = vec![start];
-            assigned[start] = true;
-            while let Some(node) = stack.pop() {
-                component_size += 1;
-                for (predecessor, _) in &incoming[node] {
-                    if !assigned[*predecessor] {
-                        assigned[*predecessor] = true;
-                        stack.push(*predecessor);
-                    }
-                }
-            }
-            largest_strong_component_size = largest_strong_component_size.max(component_size);
-        }
-
         for inbound_edges in &mut incoming {
             for (source, transition_probability) in inbound_edges {
                 *transition_probability /= outgoing_weight[*source];
             }
         }
 
-        let mut pagerank_converged = false;
-        let mut pagerank_iterations = 0;
-        for iteration in 1..=Self::MAX_ITERATIONS {
-            let dangling: f64 = (0..count)
-                .filter(|index| outgoing_weight[*index] == 0.0)
-                .map(|index| rank[index])
-                .sum();
-            let base = (1.0 - Self::DAMPING) / count as f64
-                + Self::DAMPING * dangling / count as f64;
-            let mut next = vec![base; count];
-            for target in 0..count {
-                for (source, weight) in &incoming[target] {
-                    next[target] += Self::DAMPING * rank[*source] * weight;
-                }
-            }
-            let delta: f64 = next.iter().zip(&rank).map(|(left, right)| (left - right).abs()).sum();
-            rank = next;
-            pagerank_iterations = iteration;
-            if delta <= Self::CONVERGENCE_EPSILON {
-                pagerank_converged = true;
-                break;
-            }
-        }
-
-        let mut component_minimum = BTreeMap::<usize, usize>::new();
-        for index in 0..count {
-            let root = Self::find(&mut parent, index);
-            component_minimum.entry(root)
-                .and_modify(|minimum| *minimum = (*minimum).min(index))
-                .or_insert(index);
-        }
-        let mut component_ids: Vec<(usize, usize)> = component_minimum.into_iter().collect();
-        component_ids.sort_by_key(|(_, minimum)| *minimum);
-        let component_lookup: BTreeMap<usize, usize> = component_ids.into_iter()
-            .enumerate().map(|(id, (root, _))| (root, id)).collect();
+        let use_parallel = count >= Self::PARALLEL_NODE_THRESHOLD
+            && std::thread::available_parallelism().is_ok_and(|workers| workers.get() > 1);
+        let (rank, pagerank_iterations, pagerank_converged, component_lookup,
+            strongly_connected_component_count, largest_strong_component_size) = if use_parallel {
+            std::thread::scope(|scope| {
+                let pagerank = scope.spawn(|| Self::compute_pagerank(&incoming, &outgoing_weight));
+                let (components, scc_count, largest_scc) =
+                    Self::compute_components(parent, &incoming, &outgoing_neighbors);
+                let (rank, iterations, converged) = pagerank.join().expect("PageRank worker panicked");
+                (rank, iterations, converged, components, scc_count, largest_scc)
+            })
+        } else {
+            let (components, scc_count, largest_scc) =
+                Self::compute_components(parent, &incoming, &outgoing_neighbors);
+            let (rank, iterations, converged) = Self::compute_pagerank(&incoming, &outgoing_weight);
+            (rank, iterations, converged, components, scc_count, largest_scc)
+        };
 
         let mut node_insights: Vec<GraphNodeInsight> = (0..count).map(|index| {
-            let root = Self::find(&mut parent, index);
+            let root = component_lookup.keys().find(|root| **root <= index && **root == index).copied().unwrap_or(index);
             GraphNodeInsight {
                 ip: names[index].clone(),
                 pagerank: rank[index],
@@ -308,6 +249,100 @@ impl GraphAnalytics {
             pagerank_converged,
             nodes: node_insights,
         }
+    }
+
+    fn compute_pagerank(
+        incoming: &[Vec<(usize, f64)>],
+        outgoing_weight: &[f64],
+    ) -> (Vec<f64>, usize, bool) {
+        let count = incoming.len();
+        let mut rank = vec![1.0 / count as f64; count];
+        let mut converged = false;
+        let mut iterations = 0;
+        for iteration in 1..=Self::MAX_ITERATIONS {
+            let dangling: f64 = outgoing_weight.iter().zip(&rank)
+                .filter(|(weight, _)| **weight == 0.0)
+                .map(|(_, value)| *value)
+                .sum();
+            let base = (1.0 - Self::DAMPING) / count as f64
+                + Self::DAMPING * dangling / count as f64;
+            let mut next = vec![base; count];
+            for (target, inbound_edges) in incoming.iter().enumerate() {
+                for (source, transition_probability) in inbound_edges {
+                    next[target] += Self::DAMPING * rank[*source] * transition_probability;
+                }
+            }
+            let delta: f64 = next.iter().zip(&rank).map(|(left, right)| (left - right).abs()).sum();
+            rank = next;
+            iterations = iteration;
+            if delta <= Self::CONVERGENCE_EPSILON {
+                converged = true;
+                break;
+            }
+        }
+        (rank, iterations, converged)
+    }
+
+    fn compute_components(
+        mut parent: Vec<usize>,
+        incoming: &[Vec<(usize, f64)>],
+        outgoing_neighbors: &[Vec<usize>],
+    ) -> (BTreeMap<usize, usize>, usize, usize) {
+        let count = parent.len();
+        let mut visited = vec![false; count];
+        let mut finish_order = Vec::with_capacity(count);
+        for start in 0..count {
+            if visited[start] { continue; }
+            visited[start] = true;
+            let mut stack = vec![(start, 0usize)];
+            while let Some((node, edge_index)) = stack.last().copied() {
+                if edge_index < outgoing_neighbors[node].len() {
+                    let next = outgoing_neighbors[node][edge_index];
+                    stack.last_mut().expect("DFS stack is non-empty").1 += 1;
+                    if !visited[next] {
+                        visited[next] = true;
+                        stack.push((next, 0));
+                    }
+                } else {
+                    finish_order.push(node);
+                    stack.pop();
+                }
+            }
+        }
+
+        let mut assigned = vec![false; count];
+        let mut scc_count = 0usize;
+        let mut largest_scc = 0usize;
+        for start in finish_order.into_iter().rev() {
+            if assigned[start] { continue; }
+            scc_count += 1;
+            let mut component_size = 0usize;
+            let mut stack = vec![start];
+            assigned[start] = true;
+            while let Some(node) = stack.pop() {
+                component_size += 1;
+                for (predecessor, _) in &incoming[node] {
+                    if !assigned[*predecessor] {
+                        assigned[*predecessor] = true;
+                        stack.push(*predecessor);
+                    }
+                }
+            }
+            largest_scc = largest_scc.max(component_size);
+        }
+
+        let mut component_minimum = BTreeMap::<usize, usize>::new();
+        for index in 0..count {
+            let root = Self::find(&mut parent, index);
+            component_minimum.entry(root)
+                .and_modify(|minimum| *minimum = (*minimum).min(index))
+                .or_insert(index);
+        }
+        let mut component_ids: Vec<(usize, usize)> = component_minimum.into_iter().collect();
+        component_ids.sort_by_key(|(_, minimum)| *minimum);
+        let lookup = component_ids.into_iter().enumerate()
+            .map(|(id, (root, _))| (root, id)).collect();
+        (lookup, scc_count, largest_scc)
     }
 
     fn find(parent: &mut [usize], mut node: usize) -> usize {

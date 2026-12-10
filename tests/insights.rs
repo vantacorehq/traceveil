@@ -166,3 +166,32 @@ fn graph_analytics_computes_weighted_pagerank_components_and_reciprocity() {
     assert_eq!(hub.bytes_in, 1_000);
     assert_eq!(hub.bytes_out, 100);
 }
+
+#[test]
+fn large_graph_analytics_runs_parallel_path_deterministically() {
+    let mut input = String::new();
+    for index in 1..=2_500u64 {
+        let event = serde_json::json!({
+            "timestamp_ms": index,
+            "src_ip": format!("10.0.{}.{}", index / 256, index % 256),
+            "src_port": 10_000 + index as u16,
+            "dst_ip": format!("192.0.{}.{}", index / 256, index % 256),
+            "dst_port": 443,
+            "protocol": "TCP",
+            "bytes": 64
+        });
+        input.push_str(&format!("{event}\n"));
+    }
+    let analysis = analyze_reader(
+        Cursor::new(input),
+        &AnalyzerConfig { idle_timeout_ms: 0, burst_bytes: u64::MAX },
+    ).unwrap();
+    let first = Insights::from_analysis(&analysis).graph;
+    let second = Insights::from_analysis(&analysis).graph;
+    assert_eq!(first.node_count, 5_000);
+    assert_eq!(first.weak_component_count, 2_500);
+    assert_eq!(first.strongly_connected_component_count, 5_000);
+    assert_eq!(first.largest_strong_component_size, 1);
+    assert!(first.pagerank_converged);
+    assert_eq!(serde_json::to_value(first).unwrap(), serde_json::to_value(second).unwrap());
+}
