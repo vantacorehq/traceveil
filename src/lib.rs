@@ -1,7 +1,7 @@
+//! Streaming analysis of bidirectional network flow records.
+
 pub mod insights;
 pub use insights::Insights;
-
-//! Streaming analysis of bidirectional network flow records.
 
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
