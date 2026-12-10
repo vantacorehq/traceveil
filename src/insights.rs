@@ -205,24 +205,24 @@ impl GraphAnalytics {
 
         let use_parallel = count >= Self::PARALLEL_NODE_THRESHOLD
             && std::thread::available_parallelism().is_ok_and(|workers| workers.get() > 1);
-        let (rank, pagerank_iterations, pagerank_converged, component_lookup,
+        let (rank, pagerank_iterations, pagerank_converged, component_lookup, node_roots,
             strongly_connected_component_count, largest_strong_component_size) = if use_parallel {
             std::thread::scope(|scope| {
                 let pagerank = scope.spawn(|| Self::compute_pagerank(&incoming, &outgoing_weight));
-                let (components, scc_count, largest_scc) =
+                let (components, roots, scc_count, largest_scc) =
                     Self::compute_components(parent, &incoming, &outgoing_neighbors);
                 let (rank, iterations, converged) = pagerank.join().expect("PageRank worker panicked");
-                (rank, iterations, converged, components, scc_count, largest_scc)
+                (rank, iterations, converged, components, roots, scc_count, largest_scc)
             })
         } else {
-            let (components, scc_count, largest_scc) =
+            let (components, roots, scc_count, largest_scc) =
                 Self::compute_components(parent, &incoming, &outgoing_neighbors);
             let (rank, iterations, converged) = Self::compute_pagerank(&incoming, &outgoing_weight);
-            (rank, iterations, converged, components, scc_count, largest_scc)
+            (rank, iterations, converged, components, roots, scc_count, largest_scc)
         };
 
         let mut node_insights: Vec<GraphNodeInsight> = (0..count).map(|index| {
-            let root = component_lookup.keys().find(|root| **root <= index && **root == index).copied().unwrap_or(index);
+            let root = node_roots[index];
             GraphNodeInsight {
                 ip: names[index].clone(),
                 pagerank: rank[index],
@@ -287,7 +287,7 @@ impl GraphAnalytics {
         mut parent: Vec<usize>,
         incoming: &[Vec<(usize, f64)>],
         outgoing_neighbors: &[Vec<usize>],
-    ) -> (BTreeMap<usize, usize>, usize, usize) {
+    ) -> (BTreeMap<usize, usize>, Vec<usize>, usize, usize) {
         let count = parent.len();
         let mut visited = vec![false; count];
         let mut finish_order = Vec::with_capacity(count);
@@ -332,8 +332,10 @@ impl GraphAnalytics {
         }
 
         let mut component_minimum = BTreeMap::<usize, usize>::new();
+        let mut node_roots = Vec::with_capacity(count);
         for index in 0..count {
             let root = Self::find(&mut parent, index);
+            node_roots.push(root);
             component_minimum.entry(root)
                 .and_modify(|minimum| *minimum = (*minimum).min(index))
                 .or_insert(index);
@@ -342,7 +344,7 @@ impl GraphAnalytics {
         component_ids.sort_by_key(|(_, minimum)| *minimum);
         let lookup = component_ids.into_iter().enumerate()
             .map(|(id, (root, _))| (root, id)).collect();
-        (lookup, scc_count, largest_scc)
+        (lookup, node_roots, scc_count, largest_scc)
     }
 
     fn find(parent: &mut [usize], mut node: usize) -> usize {
