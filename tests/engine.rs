@@ -21,7 +21,7 @@ fn unrelated_traffic_expires_idle_flows_globally() {
 #[test]
 fn equivalent_ipv6_spellings_match_the_same_bidirectional_flow() {
     let input = concat!(
-        "{\"timestamp_ms\":1,\"src_ip\":\"2001:0db8:0:0:0:0:0:1\",\"src_port\":4000,\"dst_ip\":\"2001:db8::2\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":100}\n",
+        "{\"timestamp_ms\":1,\"src_ip\":\"2001:0db8:0:0:0:0:0:1\",\"src_port\":4000,\"dst_ip\":\"2001:db8::2\",\"dst_port\":443,\"protocol\":\" TCP \",\"bytes\":100}\n",
         "{\"timestamp_ms\":2,\"src_ip\":\"2001:db8::2\",\"src_port\":443,\"dst_ip\":\"2001:db8::1\",\"dst_port\":4000,\"protocol\":\"TCP\",\"bytes\":50}\n"
     );
     let result = analyze_reader(
@@ -31,5 +31,6 @@ fn equivalent_ipv6_spellings_match_the_same_bidirectional_flow() {
 
     assert_eq!(result.sessions.len(), 1);
     assert_eq!(result.sessions[0].bytes, 150);
+    assert_eq!(result.sessions[0].protocol, "TCP");
     assert_eq!(result.sessions[0].endpoint_a.ip, "2001:db8::1");
 }
