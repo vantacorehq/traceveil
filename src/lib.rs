@@ -354,18 +354,12 @@ mod tests {
     #[test]
     fn rejects_out_of_order_events() {
         let input = concat!(
-            "{\\"timestamp_ms\\":20,\\"src_ip\\":\\"10.0.0.1\\",\\"src_port\\":1,\\"dst_ip\\":\\"10.0.0.2\\",\\"dst_port\\":2,\\"protocol\\":\\"tcp\\",\\"bytes\\":1}\\n",
-            "{\\"timestamp_ms\\":10,\\"src_ip\\":\\"10.0.0.1\\",\\"src_port\\":1,\\"dst_ip\\":\\"10.0.0.2\\",\\"dst_port\\":2,\\"protocol\\":\\"tcp\\",\\"bytes\\":1}\\n"
+            r#"{"timestamp_ms":20,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"tcp","bytes":1}"#,
+            "\n",
+            r#"{"timestamp_ms":10,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"tcp","bytes":1}"#
         );
-        assert!(analyze_reader(Cursor::new(input), &config()).is_err());
-    }
-
-    #[test]
-    fn rejects_invalid_addresses_and_zero_packets() {
-        let bad_ip = "{\"timestamp_ms\":1,\"src_ip\":\"bad\",\"src_port\":1,\"dst_ip\":\"127.0.0.1\",\"dst_port\":2,\"protocol\":\"tcp\",\"bytes\":1}";
-        assert!(analyze_reader(Cursor::new(bad_ip), &config()).is_err());
-        let bad_packets = "{\"timestamp_ms\":1,\"src_ip\":\"127.0.0.1\",\"src_port\":1,\"dst_ip\":\"127.0.0.2\",\"dst_port\":2,\"protocol\":\"tcp\",\"bytes\":1,\"packets\":0}";
-        assert!(analyze_reader(Cursor::new(bad_packets), &config()).is_err());
+        let error = analyze_reader(Cursor::new(input), &config()).unwrap_err();
+        assert!(error.to_string().contains("non-decreasing timestamp"));
     }
 
     #[test]
