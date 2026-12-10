@@ -4,6 +4,8 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 const TOP_LIMIT: usize = 50;
+const MIN_PERIODIC_SESSIONS: usize = 5;
+const MAX_PERIODIC_INTERVAL_CV: f64 = 0.10;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct HostInsight {
@@ -187,7 +189,7 @@ impl Insights {
 
         let mut periodic_flows = Vec::new();
         for ((endpoint_a, endpoint_b, protocol), mut timestamps) in flow_times {
-            if timestamps.len() < 5 {
+            if timestamps.len() < MIN_PERIODIC_SESSIONS {
                 continue;
             }
             timestamps.sort_unstable();
@@ -208,7 +210,7 @@ impl Insights {
                 .sum::<f64>()
                 / intervals.len() as f64;
             let coefficient_of_variation = variance.sqrt() / mean;
-            if coefficient_of_variation <= 0.10 {
+            if coefficient_of_variation <= MAX_PERIODIC_INTERVAL_CV {
                 periodic_flows.push(PeriodicFlowInsight {
                     endpoint_a,
                     endpoint_b,
