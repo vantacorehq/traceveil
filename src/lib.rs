@@ -197,6 +197,24 @@ struct EngineTotals {
     idle_expired_flows: u64,
 }
 
+fn insert_anomaly_sample(samples: &mut Vec<Anomaly>, anomaly: Anomaly, limit: usize) {
+    if limit == 0 { return; }
+    let order = |left: &Anomaly, right: &Anomaly| {
+        left.started_at_ms.cmp(&right.started_at_ms)
+            .then_with(|| left.endpoint_a.cmp(&right.endpoint_a))
+            .then_with(|| left.endpoint_b.cmp(&right.endpoint_b))
+            .then_with(|| left.protocol.cmp(&right.protocol))
+            .then_with(|| left.observed.cmp(&right.observed))
+    };
+    if samples.len() < limit {
+        samples.push(anomaly);
+    } else if samples.last().is_some_and(|last| order(&anomaly, last).is_lt()) {
+        samples.pop();
+        samples.push(anomaly);
+    }
+    samples.sort_by(order);
+}
+
 fn aggregate_session(
     session: &Session,
     burst_bytes: u64,
@@ -207,18 +225,17 @@ fn aggregate_session(
 ) {
     if session.bytes >= burst_bytes {
         *anomaly_count = anomaly_count.saturating_add(1);
-        if anomalies.len() < sample_limit {
-            anomalies.push(Anomaly {
-                kind: "high-volume-session".into(),
-                severity: (if session.bytes >= burst_bytes.saturating_mul(10) { "high" } else { "medium" }).into(),
-                started_at_ms: session.started_at_ms,
-                protocol: session.protocol.clone(),
-                endpoint_a: session.endpoint_a.clone(),
-                endpoint_b: session.endpoint_b.clone(),
-                observed: session.bytes,
-                threshold: burst_bytes,
-            });
-        }
+        let anomaly = Anomaly {
+            kind: "high-volume-session".into(),
+            severity: (if session.bytes >= burst_bytes.saturating_mul(10) { "high" } else { "medium" }).into(),
+            started_at_ms: session.started_at_ms,
+            protocol: session.protocol.clone(),
+            endpoint_a: session.endpoint_a.clone(),
+            endpoint_b: session.endpoint_b.clone(),
+            observed: session.bytes,
+            threshold: burst_bytes,
+        };
+        insert_anomaly_sample(anomalies, anomaly, sample_limit);
     }
     if session.a_to_b_packets > 0 {
         let totals = edge_totals.entry((session.endpoint_a.ip.clone(), session.endpoint_b.ip.clone(), session.protocol.clone())).or_default();

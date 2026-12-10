@@ -44,3 +44,29 @@ fn streaming_summary_rejects_out_of_order_events() {
     let result = analyze_reader_streaming(Cursor::new(input), &AnalyzerConfig::default());
     assert!(result.unwrap_err().to_string().contains("non-decreasing"));
 }
+
+#[test]
+fn streaming_anomaly_samples_are_deterministic_when_flows_finish_at_eof() {
+    let mut input = String::new();
+    for index in 1..=150u16 {
+        let event = serde_json::json!({
+            "timestamp_ms": 10,
+            "src_ip": format!("10.0.0.{index}"),
+            "src_port": 10_000 + index,
+            "dst_ip": "192.0.2.1",
+            "dst_port": 443,
+            "protocol": "TCP",
+            "bytes": 2_000
+        });
+        input.push_str(&format!("{event}\n"));
+    }
+    let config = AnalyzerConfig { idle_timeout_ms: 30_000, burst_bytes: 1_000 };
+    let first = analyze_reader_streaming(Cursor::new(input.clone()), &config).unwrap();
+    let second = analyze_reader_streaming(Cursor::new(input), &config).unwrap();
+    assert_eq!(first.anomaly_count, 150);
+    assert_eq!(
+        serde_json::to_value(first.anomaly_samples).unwrap(),
+        serde_json::to_value(second.anomaly_samples).unwrap()
+    );
+    assert_eq!(first.anomaly_samples.len(), 100);
+}

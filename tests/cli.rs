@@ -120,11 +120,11 @@ fn cli_stream_summary_emits_bounded_history_report() {
             "protocol": "TCP",
             "bytes": 2_000
         });
-        capture.push_str(&format!("{event}\\n"));
+        capture.push_str(&format!("{event}\n"));
     }
     fs::write(&input, capture).unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_traceveil"))
-        .arg("analyze").arg(&input).arg("--stream-summary")
+        .arg("analyze").arg(&input).arg("--stream-summary").arg("--burst-bytes").arg("1000")
         .arg("--json-out").arg(&output_path).output().unwrap();
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let summary: serde_json::Value = serde_json::from_slice(&fs::read(output_path).unwrap()).unwrap();
