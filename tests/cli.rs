@@ -55,3 +55,50 @@ fn cli_produces_json_graph_and_timeline_from_capture() {
     assert_eq!(insights["unique_conversations"], 1);
     assert_eq!(insights["protocols"][0]["protocol"], "TCP");
 }
+
+
+#[test]
+fn cli_exports_outbound_fanout_bursts() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("fanout.jsonl");
+    let insights_path = directory.path().join("insights.json");
+    let mut capture = String::new();
+
+    for index in 1..=10 {
+        let event = serde_json::json!({
+            "timestamp_ms": index * 1_000,
+            "src_ip": "10.0.0.1",
+            "src_port": 20_000 + index,
+            "dst_ip": format!("192.0.2.{index}"),
+            "dst_port": 443,
+            "protocol": "TCP",
+            "bytes": 128
+        });
+        capture.push_str(&format!("{event}\n"));
+    }
+    fs::write(&input, capture).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_traceveil"))
+        .arg("analyze")
+        .arg(&input)
+        .arg("--idle-timeout-ms")
+        .arg("0")
+        .arg("--insights-out")
+        .arg(&insights_path)
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "CLI failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let insights: serde_json::Value =
+        serde_json::from_slice(&fs::read(insights_path).unwrap()).unwrap();
+    assert_eq!(insights["fanout_bursts"].as_array().unwrap().len(), 1);
+    assert_eq!(insights["fanout_bursts"][0]["host"], "10.0.0.1");
+    assert_eq!(insights["fanout_bursts"][0]["unique_peers"], 10);
+    assert_eq!(insights["fanout_bursts"][0]["sessions"], 10);
+    assert_eq!(insights["fanout_bursts"][0]["bytes_out"], 1_280);
+}
