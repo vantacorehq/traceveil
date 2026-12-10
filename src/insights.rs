@@ -257,16 +257,18 @@ impl Insights {
             let mut left = 0usize;
             let mut peer_counts = BTreeMap::<String, usize>::new();
             let mut bytes_out = 0u64;
-            for right in 0..records.len() {
-                let (timestamp, peer, bytes) = &records[right];
+            for (right, (timestamp, peer, bytes)) in records.iter().enumerate() {
                 *peer_counts.entry(peer.clone()).or_default() += 1;
                 bytes_out = bytes_out.saturating_add(*bytes);
                 while *timestamp - records[left].0 > FANOUT_WINDOW_MS {
                     let (_, old_peer, old_bytes) = &records[left];
-                    if let Some(count) = peer_counts.get_mut(old_peer) {
+                    let remove_peer = if let Some(count) = peer_counts.get_mut(old_peer) {
                         *count -= 1;
-                        if *count == 0 { peer_counts.remove(old_peer); }
-                    }
+                        *count == 0
+                    } else {
+                        false
+                    };
+                    if remove_peer { peer_counts.remove(old_peer); }
                     bytes_out = bytes_out.saturating_sub(*old_bytes);
                     left += 1;
                 }
