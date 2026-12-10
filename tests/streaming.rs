@@ -83,7 +83,7 @@ fn streaming_periodic_flow_correlation_matches_batch_insights() {
     records.sort_by_key(|record| record.0);
     let input = records.into_iter().map(|(timestamp, source, target, port)| {
         format!(
-            "{{\\"timestamp_ms\\":{timestamp},\\"src_ip\\":\\"{source}\\",\\"src_port\\":{port},\\"dst_ip\\":\\"{target}\\",\\"dst_port\\":443,\\"protocol\\":\\"TCP\\",\\"bytes\\":100}}"
+            "{{\"timestamp_ms\":{timestamp},\"src_ip\":\"{source}\",\"src_port\":{port},\"dst_ip\":\"{target}\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":100}}"
         )
     }).collect::<Vec<_>>().join("\n");
     let config = AnalyzerConfig { idle_timeout_ms: 100, burst_bytes: u64::MAX };
