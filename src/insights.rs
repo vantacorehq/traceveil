@@ -37,6 +37,16 @@ pub struct ConversationInsight {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct PeriodicFlowInsight {
+    pub endpoint_a: Endpoint,
+    pub endpoint_b: Endpoint,
+    pub protocol: String,
+    pub sessions: usize,
+    pub mean_interval_ms: f64,
+    pub coefficient_of_variation: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Insights {
     pub total_events: u64,
     pub total_bytes: u64,
@@ -46,6 +56,7 @@ pub struct Insights {
     pub top_talkers: Vec<HostInsight>,
     pub protocols: Vec<ProtocolInsight>,
     pub busiest_conversations: Vec<ConversationInsight>,
+    pub periodic_flows: Vec<PeriodicFlowInsight>,
 }
 
 #[derive(Default)]
@@ -80,6 +91,7 @@ impl Insights {
         let mut protocols: BTreeMap<String, ProtocolAccumulator> = BTreeMap::new();
         let mut conversations: BTreeMap<(Endpoint, Endpoint, String), ConversationAccumulator> =
             BTreeMap::new();
+        let mut flow_times: BTreeMap<(Endpoint, Endpoint, String), Vec<i64>> = BTreeMap::new();
 
         for session in &analysis.sessions {
             let a = &session.endpoint_a;
@@ -106,9 +118,9 @@ impl Insights {
             protocol.bytes = protocol.bytes.saturating_add(session.bytes);
             protocol.packets = protocol.packets.saturating_add(session.packets);
 
-            let conversation = conversations
-                .entry((a.clone(), b.clone(), session.protocol.clone()))
-                .or_default();
+            let flow_key = (a.clone(), b.clone(), session.protocol.clone());
+            flow_times.entry(flow_key.clone()).or_default().push(session.started_at_ms);
+            let conversation = conversations.entry(flow_key).or_default();
             conversation.sessions = conversation.sessions.saturating_add(1);
             conversation.bytes = conversation.bytes.saturating_add(session.bytes);
             conversation.packets = conversation.packets.saturating_add(session.packets);
@@ -173,6 +185,48 @@ impl Insights {
         ));
         conversation_stats.truncate(TOP_LIMIT);
 
+        let mut periodic_flows = Vec::new();
+        for ((endpoint_a, endpoint_b, protocol), mut timestamps) in flow_times {
+            if timestamps.len() < 5 {
+                continue;
+            }
+            timestamps.sort_unstable();
+            let intervals: Vec<f64> = timestamps
+                .windows(2)
+                .map(|pair| (pair[1] - pair[0]) as f64)
+                .collect();
+            let mean = intervals.iter().sum::<f64>() / intervals.len() as f64;
+            if mean <= 0.0 {
+                continue;
+            }
+            let variance = intervals
+                .iter()
+                .map(|interval| {
+                    let delta = interval - mean;
+                    delta * delta
+                })
+                .sum::<f64>()
+                / intervals.len() as f64;
+            let coefficient_of_variation = variance.sqrt() / mean;
+            if coefficient_of_variation <= 0.10 {
+                periodic_flows.push(PeriodicFlowInsight {
+                    endpoint_a,
+                    endpoint_b,
+                    protocol,
+                    sessions: timestamps.len(),
+                    mean_interval_ms: mean,
+                    coefficient_of_variation,
+                });
+            }
+        }
+        periodic_flows.sort_by(|left, right| {
+            left.coefficient_of_variation
+                .total_cmp(&right.coefficient_of_variation)
+                .then_with(|| left.endpoint_a.cmp(&right.endpoint_a))
+                .then_with(|| left.endpoint_b.cmp(&right.endpoint_b))
+                .then_with(|| left.protocol.cmp(&right.protocol))
+        });
+
         Self {
             total_events: analysis.total_events,
             total_bytes: analysis.total_bytes,
@@ -182,6 +236,7 @@ impl Insights {
             top_talkers,
             protocols: protocol_stats,
             busiest_conversations: conversation_stats,
+            periodic_flows,
         }
     }
 }
