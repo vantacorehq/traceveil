@@ -303,6 +303,7 @@ pub fn write_timeline_csv<W: Write>(analysis: &Analysis, mut writer: W) -> anyho
             session.event_count, session.packets, session.bytes,
             session.a_to_b_bytes, session.b_to_a_bytes)?;
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -391,6 +392,7 @@ window.addEventListener("resize",resize);resize();
 "##);
     html = html.replace("__TRACEVEIL_DATA__", &encoded);
     writer.write_all(html.as_bytes())?;
+    writer.flush()?;
     Ok(())
 }
 
@@ -429,6 +431,7 @@ pub fn write_graphml<W: Write>(analysis: &Analysis, mut writer: W) -> anyhow::Re
     }
     writeln!(writer, "  </graph>")?;
     writeln!(writer, "</graphml>")?;
+    writer.flush()?;
     Ok(())
 }
 
@@ -527,6 +530,26 @@ mod tests {
         let csv = String::from_utf8(csv).unwrap();
         assert!(csv.contains("100,150,50,TCP"));
         assert!(csv.contains(",200,120,80"));
+    }
+
+    struct FlushFailure;
+
+    impl Write for FlushFailure {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::new(std::io::ErrorKind::Other, "flush failure"))
+        }
+    }
+
+    #[test]
+    fn exporters_propagate_flush_failures() {
+        let analysis = analyze_reader(Cursor::new(""), &config()).unwrap();
+        assert!(write_timeline_csv(&analysis, FlushFailure).is_err());
+        assert!(write_interactive_html(&analysis, FlushFailure).is_err());
+        assert!(write_graphml(&analysis, FlushFailure).is_err());
     }
 
     #[test]
