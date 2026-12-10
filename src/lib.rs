@@ -401,15 +401,15 @@ fn csv_escape(value: &str) -> String {
         || value.starts_with('+')
         || value.starts_with('-')
         || value.starts_with('@')
-        || value.starts_with('\\t')
-        || value.starts_with('\\r')
+        || value.starts_with('\t')
+        || value.starts_with('\r')
     {
         format!("'{}", value)
     } else {
         value.to_owned()
     };
 
-    if safe.contains(',') || safe.contains('"') || safe.contains('\\n') || safe.contains('\\r') {
+    if safe.contains(',') || safe.contains('"') || safe.contains('\n') || safe.contains('\r') {
         format!("\"{}\"", safe.replace('"', "\"\""))
     } else {
         safe
