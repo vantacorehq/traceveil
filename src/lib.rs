@@ -476,7 +476,7 @@ mod tests {
     #[test]
     fn csv_neutralizes_formulas_after_leading_whitespace() {
         assert_eq!(csv_escape("  =SUM(1,1)"), r#""'  =SUM(1,1)""#);
-        assert_eq!(csv_escape("\t@command"), "'\\t@command");
+        assert_eq!(csv_escape("\t@command"), "'\t@command");
     }
 
     #[test]
