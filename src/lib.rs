@@ -209,7 +209,7 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         if session.bytes >= config.burst_bytes {
             anomalies.push(Anomaly {
                 kind: "high-volume-session".into(),
-                severity: if session.bytes >= config.burst_bytes.saturating_mul(10) { "high" } else { "medium" }.into(),
+                severity: (if session.bytes >= config.burst_bytes.saturating_mul(10) { "high" } else { "medium" }).into(),
                 started_at_ms: session.started_at_ms,
                 protocol: session.protocol.clone(),
                 endpoint_a: session.endpoint_a.clone(),
