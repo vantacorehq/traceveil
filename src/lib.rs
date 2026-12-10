@@ -51,7 +51,7 @@ impl FlowKey {
             port: event.dst_port,
         };
         if src <= dst {
-            (Self { protocol: event.protocol.to_ascii_uppercase(), low: src, high: dst }, true)
+            (Self { protocol: event.protocol.trim().to_ascii_uppercase(), low: src, high: dst }, true)
         } else {
             (Self { protocol: event.protocol.to_ascii_uppercase(), low: dst, high: src }, false)
         }
