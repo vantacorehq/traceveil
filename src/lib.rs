@@ -265,6 +265,94 @@ pub fn write_timeline_csv<W: Write>(analysis: &Analysis, mut writer: W) -> anyho
     Ok(())
 }
 
+/// Write a self-contained, interactive canvas view of the directed host graph.
+pub fn write_interactive_html<W: Write>(analysis: &Analysis, mut writer: W) -> anyhow::Result<()> {
+    let mut nodes = BTreeSet::new();
+    for edge in &analysis.edges {
+        nodes.insert(edge.source.clone());
+        nodes.insert(edge.target.clone());
+    }
+    let payload = serde_json::json!({
+        "nodes": nodes.into_iter().collect::<Vec<_>>(),
+        "edges": analysis.edges,
+        "sessions": analysis.sessions.len(),
+        "events": analysis.total_events,
+    });
+    let encoded = serde_json::to_string(&payload)?
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('&', "\\u0026");
+    let mut html = String::from(r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Traceveil · Flow Graph</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#080d16;color:#e7edf7}
+*{box-sizing:border-box}body{margin:0;overflow:hidden}
+header{position:absolute;z-index:2;top:20px;left:24px;pointer-events:none}
+h1{font-size:18px;letter-spacing:.12em;text-transform:uppercase;margin:0 0 8px}
+p{margin:0;color:#91a0b6;font-size:12px}
+#stats{display:flex;gap:18px;margin-top:14px;color:#b8c5d8;font-size:12px}
+#stats b{color:#fff;font-variant-numeric:tabular-nums}
+canvas{display:block;width:100vw;height:100vh;touch-action:none}
+#help{position:absolute;right:22px;bottom:18px;color:#7f8da3;font-size:11px;pointer-events:none}
+</style>
+</head>
+<body>
+<header><h1>TRACEVEIL / FLOW GRAPH</h1><p>Directed host communication · select a node to isolate its neighborhood</p>
+<div id="stats"><span><b id="nodes">0</b> HOSTS</span><span><b id="edges">0</b> DIRECTIONS</span><span><b id="sessions">0</b> SESSIONS</span><span><b id="events">0</b> EVENTS</span></div></header>
+<canvas id="graph"></canvas><div id="help">Drag nodes · drag empty space to pan · scroll to zoom · click background to reset selection</div>
+<script>
+const DATA = __TRACEVEIL_DATA__;
+const canvas=document.getElementById("graph"),ctx=canvas.getContext("2d");
+document.getElementById("nodes").textContent=DATA.nodes.length;
+document.getElementById("edges").textContent=DATA.edges.length;
+document.getElementById("sessions").textContent=DATA.sessions;
+document.getElementById("events").textContent=DATA.events;
+const width=()=>canvas.clientWidth,height=()=>canvas.clientHeight;
+let dpr=1,scale=1,pan={x:0,y:0},selected=null,drag=null,moved=false;
+const radius=Math.max(170,Math.min(330,DATA.nodes.length*13));
+const points=new Map(DATA.nodes.map((name,i)=>{const a=(Math.PI*2*i)/Math.max(1,DATA.nodes.length)-Math.PI/2;return[name,{x:Math.cos(a)*radius,y:Math.sin(a)*radius}]}));
+const neighbors=new Map(DATA.nodes.map(n=>[n,new Set()]));
+for(const e of DATA.edges){neighbors.get(e.source)?.add(e.target);neighbors.get(e.target)?.add(e.source)}
+function resize(){dpr=window.devicePixelRatio||1;canvas.width=Math.round(width()*dpr);canvas.height=Math.round(height()*dpr);draw()}
+function screen(p){return{x:width()/2+pan.x+p.x*scale,y:height()/2+pan.y+p.y*scale}}
+function draw(){
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width(),height());
+ const active=selected?new Set([selected,...(neighbors.get(selected)||[])]):null;
+ for(const e of DATA.edges){const a=points.get(e.source),b=points.get(e.target);if(!a||!b)continue;
+  const A=screen(a),B=screen(b),hot=!active||(active.has(e.source)&&active.has(e.target));
+  ctx.globalAlpha=hot?.72:.10;ctx.strokeStyle="#6384ad";ctx.lineWidth=Math.max(1,Math.min(4,1+Math.log2(1+e.bytes/4096)))*scale;
+  ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.stroke();
+  if(hot){const angle=Math.atan2(B.y-A.y,B.x-A.x),x=B.x-Math.cos(angle)*13*scale,y=B.y-Math.sin(angle)*13*scale;
+   ctx.fillStyle="#8caed8";ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-7*scale*Math.cos(angle-.45),y-7*scale*Math.sin(angle-.45));ctx.lineTo(x-7*scale*Math.cos(angle+.45),y-7*scale*Math.sin(angle+.45));ctx.closePath();ctx.fill()}
+ }
+ for(const [name,p] of points){const P=screen(p),hot=!active||active.has(name),isSelected=name===selected;
+  ctx.globalAlpha=hot?1:.18;ctx.fillStyle=isSelected?"#f0b45d":"#6da8e8";ctx.beginPath();ctx.arc(P.x,P.y,isSelected?8:5.5,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle=isSelected?"#ffe0a8":"#b7d5f8";ctx.lineWidth=1;ctx.stroke();
+  ctx.fillStyle=hot?"#dce8f7":"#65748a";ctx.font="12px ui-monospace,monospace";ctx.textAlign="center";ctx.fillText(name,P.x,P.y-13);
+ }
+ ctx.globalAlpha=1;
+}
+function hit(x,y){let best=null,dist=18;for(const [name,p] of points){const P=screen(p),d=Math.hypot(P.x-x,P.y-y);if(d<dist){best=name;dist=d}}return best}
+canvas.addEventListener("pointerdown",e=>{canvas.setPointerCapture(e.pointerId);const node=hit(e.clientX,e.clientY);drag=node?{type:"node",name:node,lastX:e.clientX,lastY:e.clientY}:{type:"pan",lastX:e.clientX,lastY:e.clientY};moved=false});
+canvas.addEventListener("pointermove",e=>{if(!drag)return;const dx=e.clientX-drag.lastX,dy=e.clientY-drag.lastY;if(Math.abs(dx)+Math.abs(dy)>2)moved=true;
+ if(drag.type==="node"){const p=points.get(drag.name);p.x+=dx/scale;p.y+=dy/scale}else{pan.x+=dx;pan.y+=dy}
+ drag.lastX=e.clientX;drag.lastY=e.clientY;draw()});
+canvas.addEventListener("pointerup",()=>{if(drag?.type==="node"&&!moved)selected=selected===drag.name?null:drag.name;else if(drag?.type==="pan"&&!moved)selected=null;drag=null;draw()});
+canvas.addEventListener("wheel",e=>{e.preventDefault();scale=Math.max(.25,Math.min(3,scale*(e.deltaY<0?1.1:.9)));draw()},{passive:false});
+window.addEventListener("resize",resize);resize();
+</script>
+</body>
+</html>
+"#);
+    html = html.replace("__TRACEVEIL_DATA__", &encoded);
+    writer.write_all(html.as_bytes())?;
+    Ok(())
+}
+
 fn csv_escape(value: &str) -> String {
     if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
         format!("\"{}\"", value.replace('"', "\"\""))
