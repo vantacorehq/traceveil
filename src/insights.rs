@@ -223,8 +223,7 @@ impl GraphAnalytics {
                 .and_modify(|minimum| *minimum = (*minimum).min(index))
                 .or_insert(index);
         }
-        let mut component_ids: Vec<(usize, usize)> = component_minimum.into_iter()
-            .map(|(root, minimum)| (root, minimum)).collect();
+        let mut component_ids: Vec<(usize, usize)> = component_minimum.into_iter().collect();
         component_ids.sort_by_key(|(_, minimum)| *minimum);
         let component_lookup: BTreeMap<usize, usize> = component_ids.into_iter()
             .enumerate().map(|(id, (root, _))| (root, id)).collect();
