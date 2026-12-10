@@ -33,13 +33,15 @@ fn run_streaming(name: &str, input: String) {
     let mib_per_second = bytes as f64 / (1024.0 * 1024.0) / elapsed.as_secs_f64();
     let events_per_second = result.total_events as f64 / elapsed.as_secs_f64();
     println!(
-        "workload={name} mode=stream-summary events={} sessions={} edges={} peak_active={} idle_expired={} anomaly_samples={} input_mib={} elapsed_ms={} mib_s={:.2} events_s={:.0}",
+        "workload={name} mode=stream-summary events={} sessions={} edges={} peak_active={} idle_expired={} anomaly_samples={} pagerank_iterations={} pagerank_converged={} input_mib={} elapsed_ms={} mib_s={:.2} events_s={:.0}",
         result.total_events,
         result.sessions,
         result.edges.len(),
         result.metrics.peak_active_flows,
         result.metrics.idle_expired_flows,
         result.anomaly_samples.len(),
+        result.graph.pagerank_iterations,
+        result.graph.pagerank_converged,
         bytes / (1024 * 1024),
         elapsed.as_millis(),
         mib_per_second,

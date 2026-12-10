@@ -238,6 +238,12 @@ impl GraphAnalytics {
             largest_strong_component_size = largest_strong_component_size.max(component_size);
         }
 
+        for inbound_edges in &mut incoming {
+            for (source, transition_probability) in inbound_edges {
+                *transition_probability /= outgoing_weight[*source];
+            }
+        }
+
         let mut pagerank_converged = false;
         let mut pagerank_iterations = 0;
         for iteration in 1..=Self::MAX_ITERATIONS {
@@ -250,7 +256,7 @@ impl GraphAnalytics {
             let mut next = vec![base; count];
             for target in 0..count {
                 for (source, weight) in &incoming[target] {
-                    next[target] += Self::DAMPING * rank[*source] * weight / outgoing_weight[*source];
+                    next[target] += Self::DAMPING * rank[*source] * weight;
                 }
             }
             let delta: f64 = next.iter().zip(&rank).map(|(left, right)| (left - right).abs()).sum();
