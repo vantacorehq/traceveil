@@ -1,0 +1,46 @@
+use std::io::Cursor;
+use traceveil::{analyze_reader, analyze_reader_streaming, AnalyzerConfig};
+
+#[test]
+fn streaming_summary_matches_full_analysis_without_session_history() {
+    let mut input = String::new();
+    for index in 0..2_000u64 {
+        let source = format!("10.0.{}.{}", index / 250, index % 250 + 1);
+        let target = format!("192.0.{}.{}", index / 250, index % 250 + 1);
+        let event = serde_json::json!({
+            "timestamp_ms": index * 2,
+            "src_ip": source,
+            "src_port": 10_000 + (index % 50) as u16,
+            "dst_ip": target,
+            "dst_port": 443,
+            "protocol": if index % 2 == 0 { "TCP" } else { "UDP" },
+            "bytes": 1_500,
+            "packets": 2
+        });
+        input.push_str(&format!("{event}\n"));
+    }
+    let config = AnalyzerConfig { idle_timeout_ms: 0, burst_bytes: 1_000 };
+    let full = analyze_reader(Cursor::new(input.clone()), &config).unwrap();
+    let streamed = analyze_reader_streaming(Cursor::new(input), &config).unwrap();
+
+    assert_eq!(streamed.total_events, full.total_events);
+    assert_eq!(streamed.total_bytes, full.total_bytes);
+    assert_eq!(streamed.total_packets, full.total_packets);
+    assert_eq!(streamed.sessions, full.sessions.len() as u64);
+    assert_eq!(streamed.anomaly_count, full.anomalies.len() as u64);
+    assert_eq!(streamed.edges.len(), full.edges.len());
+    assert_eq!(streamed.edges.iter().map(|edge| (&edge.source, &edge.target, &edge.protocol, edge.bytes, edge.packets, edge.sessions)).collect::<Vec<_>>(),
+        full.edges.iter().map(|edge| (&edge.source, &edge.target, &edge.protocol, edge.bytes, edge.packets, edge.sessions)).collect::<Vec<_>>());
+    assert_eq!(streamed.graph.node_count, full.edges.iter().flat_map(|edge| [&edge.source, &edge.target]).collect::<std::collections::BTreeSet<_>>().len());
+    assert_eq!(streamed.anomaly_samples.len(), 100);
+}
+
+#[test]
+fn streaming_summary_rejects_out_of_order_events() {
+    let input = concat!(
+        "{\"timestamp_ms\":20,\"src_ip\":\"10.0.0.1\",\"src_port\":1,\"dst_ip\":\"10.0.0.2\",\"dst_port\":2,\"protocol\":\"TCP\",\"bytes\":1}\n",
+        "{\"timestamp_ms\":19,\"src_ip\":\"10.0.0.1\",\"src_port\":1,\"dst_ip\":\"10.0.0.2\",\"dst_port\":2,\"protocol\":\"TCP\",\"bytes\":1}"
+    );
+    let result = analyze_reader_streaming(Cursor::new(input), &AnalyzerConfig::default());
+    assert!(result.unwrap_err().to_string().contains("non-decreasing"));
+}

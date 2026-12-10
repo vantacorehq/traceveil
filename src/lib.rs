@@ -175,19 +175,77 @@ struct Totals {
     packets: u64,
 }
 
-pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow::Result<Analysis> {
+#[derive(Debug, Clone, Serialize)]
+pub struct StreamingAnalysis {
+    pub total_events: u64,
+    pub total_bytes: u64,
+    pub total_packets: u64,
+    pub sessions: u64,
+    pub anomaly_count: u64,
+    pub anomaly_samples: Vec<Anomaly>,
+    pub edges: Vec<HostEdge>,
+    pub metrics: CaptureMetrics,
+    pub graph: insights::GraphAnalytics,
+}
+
+#[derive(Debug, Default)]
+struct EngineTotals {
+    total_events: u64,
+    total_bytes: u64,
+    total_packets: u64,
+    peak_active_flows: usize,
+    idle_expired_flows: u64,
+}
+
+fn aggregate_session(
+    session: Session,
+    burst_bytes: u64,
+    anomalies: &mut Vec<Anomaly>,
+    anomaly_count: &mut u64,
+    edge_totals: &mut BTreeMap<(String, String, String), Totals>,
+    sample_limit: usize,
+) {
+    if session.bytes >= burst_bytes {
+        *anomaly_count = anomaly_count.saturating_add(1);
+        if anomalies.len() < sample_limit {
+            anomalies.push(Anomaly {
+                kind: "high-volume-session".into(),
+                severity: (if session.bytes >= burst_bytes.saturating_mul(10) { "high" } else { "medium" }).into(),
+                started_at_ms: session.started_at_ms,
+                protocol: session.protocol.clone(),
+                endpoint_a: session.endpoint_a.clone(),
+                endpoint_b: session.endpoint_b.clone(),
+                observed: session.bytes,
+                threshold: burst_bytes,
+            });
+        }
+    }
+    if session.a_to_b_packets > 0 {
+        let totals = edge_totals.entry((session.endpoint_a.ip.clone(), session.endpoint_b.ip.clone(), session.protocol.clone())).or_default();
+        totals.sessions = totals.sessions.saturating_add(1);
+        totals.bytes = totals.bytes.saturating_add(session.a_to_b_bytes);
+        totals.packets = totals.packets.saturating_add(session.a_to_b_packets);
+    }
+    if session.b_to_a_packets > 0 {
+        let totals = edge_totals.entry((session.endpoint_b.ip.clone(), session.endpoint_a.ip.clone(), session.protocol.clone())).or_default();
+        totals.sessions = totals.sessions.saturating_add(1);
+        totals.bytes = totals.bytes.saturating_add(session.b_to_a_bytes);
+        totals.packets = totals.packets.saturating_add(session.b_to_a_packets);
+    }
+}
+
+fn process_reader<R, F>(reader: R, config: &AnalyzerConfig, mut on_session: F) -> anyhow::Result<EngineTotals>
+where
+    R: BufRead,
+    F: FnMut(Session) -> anyhow::Result<()>,
+{
     anyhow::ensure!(config.idle_timeout_ms >= 0, "idle timeout must be non-negative");
     anyhow::ensure!(config.burst_bytes > 0, "burst threshold must be positive");
 
     let mut active: HashMap<FlowKey, (Session, u64)> = HashMap::new();
     let mut expiry: BinaryHeap<Reverse<(i128, u64, FlowKey)>> = BinaryHeap::new();
     let mut generation = 0u64;
-    let mut sessions = Vec::new();
-    let mut total_events = 0u64;
-    let mut total_bytes = 0u64;
-    let mut total_packets = 0u64;
-    let mut peak_active_flows = 0usize;
-    let mut idle_expired_flows = 0u64;
+    let mut totals = EngineTotals::default();
     let mut previous_timestamp = None;
 
     for (index, line) in reader.lines().enumerate() {
@@ -202,9 +260,9 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         previous_timestamp = Some(event.timestamp_ms);
         let (key, a_to_b) = FlowKey::from_event(&event);
 
-        total_events = total_events.saturating_add(1);
-        total_bytes = total_bytes.saturating_add(event.bytes);
-        total_packets = total_packets.saturating_add(event.packets);
+        totals.total_events = totals.total_events.saturating_add(1);
+        totals.total_bytes = totals.total_bytes.saturating_add(event.bytes);
+        totals.total_packets = totals.total_packets.saturating_add(event.packets);
 
         let watermark = i128::from(event.timestamp_ms);
         while let Some(Reverse((deadline, token, expired_key))) = expiry.peek().cloned() {
@@ -212,8 +270,8 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
             expiry.pop();
             if active.get(&expired_key).is_some_and(|(_, current)| *current == token) {
                 if let Some((session, _)) = active.remove(&expired_key) {
-                    sessions.push(session);
-                    idle_expired_flows = idle_expired_flows.saturating_add(1);
+                    on_session(session)?;
+                    totals.idle_expired_flows = totals.idle_expired_flows.saturating_add(1);
                 }
             }
         }
@@ -228,7 +286,7 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         }
         let deadline = i128::from(entry.0.ended_at_ms) + i128::from(config.idle_timeout_ms) + 1;
         expiry.push(Reverse((deadline, token, key.clone())));
-        peak_active_flows = peak_active_flows.max(active.len());
+        totals.peak_active_flows = totals.peak_active_flows.max(active.len());
 
         if expiry.len() > active.len().saturating_mul(4).saturating_add(1024) {
             expiry.clear();
@@ -239,46 +297,74 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         }
     }
 
-    sessions.extend(active.into_values().map(|(session, _)| session));
+    for (session, _) in active.into_values() {
+        on_session(session)?;
+    }
+    Ok(totals)
+}
+
+fn finish_edges(edge_totals: BTreeMap<(String, String, String), Totals>) -> Vec<HostEdge> {
+    edge_totals.into_iter().map(|((source, target, protocol), totals)| HostEdge {
+        source, target, protocol, sessions: totals.sessions, bytes: totals.bytes, packets: totals.packets,
+    }).collect()
+}
+
+/// Reconstruct all sessions and retain the complete session history in the returned analysis.
+pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow::Result<Analysis> {
+    let mut sessions = Vec::new();
+    let totals = process_reader(reader, config, |session| {
+        sessions.push(session);
+        Ok(())
+    })?;
     sessions.sort_by(|a, b| a.started_at_ms.cmp(&b.started_at_ms)
         .then_with(|| a.endpoint_a.cmp(&b.endpoint_a))
         .then_with(|| a.endpoint_b.cmp(&b.endpoint_b)));
 
     let mut anomalies = Vec::new();
-    let mut edge_totals: BTreeMap<(String, String, String), Totals> = BTreeMap::new();
+    let mut anomaly_count = 0;
+    let mut edge_totals = BTreeMap::new();
     for session in &sessions {
-        if session.bytes >= config.burst_bytes {
-            anomalies.push(Anomaly {
-                kind: "high-volume-session".into(),
-                severity: (if session.bytes >= config.burst_bytes.saturating_mul(10) { "high" } else { "medium" }).into(),
-                started_at_ms: session.started_at_ms,
-                protocol: session.protocol.clone(),
-                endpoint_a: session.endpoint_a.clone(),
-                endpoint_b: session.endpoint_b.clone(),
-                observed: session.bytes,
-                threshold: config.burst_bytes,
-            });
-        }
-        if session.a_to_b_packets > 0 {
-            let totals = edge_totals.entry((session.endpoint_a.ip.clone(), session.endpoint_b.ip.clone(), session.protocol.clone())).or_default();
-            totals.sessions = totals.sessions.saturating_add(1);
-            totals.bytes = totals.bytes.saturating_add(session.a_to_b_bytes);
-            totals.packets = totals.packets.saturating_add(session.a_to_b_packets);
-        }
-        if session.b_to_a_packets > 0 {
-            let totals = edge_totals.entry((session.endpoint_b.ip.clone(), session.endpoint_a.ip.clone(), session.protocol.clone())).or_default();
-            totals.sessions = totals.sessions.saturating_add(1);
-            totals.bytes = totals.bytes.saturating_add(session.b_to_a_bytes);
-            totals.packets = totals.packets.saturating_add(session.b_to_a_packets);
-        }
+        aggregate_session(session.clone(), config.burst_bytes, &mut anomalies, &mut anomaly_count, &mut edge_totals, usize::MAX);
     }
-
-    let edges = edge_totals.into_iter().map(|((source, target, protocol), totals)| HostEdge {
-        source, target, protocol, sessions: totals.sessions, bytes: totals.bytes, packets: totals.packets,
-    }).collect();
-
     anomalies.sort_by_key(|anomaly| anomaly.started_at_ms);
-    Ok(Analysis { sessions, anomalies, edges, total_events, total_bytes, total_packets, metrics: CaptureMetrics { peak_active_flows, idle_expired_flows } })
+    Ok(Analysis {
+        sessions,
+        anomalies,
+        edges: finish_edges(edge_totals),
+        total_events: totals.total_events,
+        total_bytes: totals.total_bytes,
+        total_packets: totals.total_packets,
+        metrics: CaptureMetrics { peak_active_flows: totals.peak_active_flows, idle_expired_flows: totals.idle_expired_flows },
+    })
+}
+
+/// Analyze a capture without retaining completed sessions or an unbounded anomaly list.
+/// Memory is proportional to active flows, distinct directed edges and a fixed 100-anomaly sample.
+pub fn analyze_reader_streaming<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow::Result<StreamingAnalysis> {
+    const ANOMALY_SAMPLE_LIMIT: usize = 100;
+    let mut anomaly_samples = Vec::with_capacity(ANOMALY_SAMPLE_LIMIT);
+    let mut anomaly_count = 0u64;
+    let mut edge_totals = BTreeMap::new();
+    let mut sessions = 0u64;
+    let totals = process_reader(reader, config, |session| {
+        sessions = sessions.saturating_add(1);
+        aggregate_session(session, config.burst_bytes, &mut anomaly_samples, &mut anomaly_count, &mut edge_totals, ANOMALY_SAMPLE_LIMIT);
+        Ok(())
+    })?;
+    anomaly_samples.sort_by_key(|anomaly| anomaly.started_at_ms);
+    let edges = finish_edges(edge_totals);
+    let graph = insights::GraphAnalytics::from_edges(&edges);
+    Ok(StreamingAnalysis {
+        total_events: totals.total_events,
+        total_bytes: totals.total_bytes,
+        total_packets: totals.total_packets,
+        sessions,
+        anomaly_count,
+        anomaly_samples,
+        edges,
+        metrics: CaptureMetrics { peak_active_flows: totals.peak_active_flows, idle_expired_flows: totals.idle_expired_flows },
+        graph,
+    })
 }
 
 fn validate_event(event: &Event, line: usize) -> anyhow::Result<()> {
