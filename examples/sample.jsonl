@@ -1,0 +1,5 @@
+{"timestamp_ms":1735689600000,"src_ip":"10.0.0.10","src_port":51820,"dst_ip":"203.0.113.20","dst_port":443,"protocol":"TCP","bytes":1460,"packets":1,"flags":["SYN"]}
+{"timestamp_ms":1735689600120,"src_ip":"203.0.113.20","src_port":443,"dst_ip":"10.0.0.10","dst_port":51820,"protocol":"TCP","bytes":920,"packets":1,"flags":["SYN","ACK"]}
+{"timestamp_ms":1735689600250,"src_ip":"10.0.0.10","src_port":51820,"dst_ip":"203.0.113.20","dst_port":443,"protocol":"TCP","bytes":850000,"packets":600,"flags":["ACK"]}
+{"timestamp_ms":1735689600400,"src_ip":"10.0.0.11","src_port":53000,"dst_ip":"203.0.113.20","dst_port":443,"protocol":"TCP","bytes":700,"packets":1,"flags":["SYN"]}
+{"timestamp_ms":1735689600550,"src_ip":"203.0.113.20","src_port":443,"dst_ip":"10.0.0.11","dst_port":53000,"protocol":"TCP","bytes":650,"packets":1,"flags":["SYN","ACK"]}
