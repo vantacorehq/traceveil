@@ -43,7 +43,7 @@ fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Analyze { input, json_out, graphml_out, timeline_out, html_out, idle_timeout_ms, burst_bytes } => {
             let config = AnalyzerConfig { idle_timeout_ms, burst_bytes };
-            let analysis = if input.as_os_str() == "-" {
+            let analysis = if input.as_os_str().to_string_lossy() == "-" {
                 analyze_reader(BufReader::new(std::io::stdin().lock()), &config)?
             } else {
                 let file = File::open(&input).with_context(|| format!("opening {}", input.display()))?;
