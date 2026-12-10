@@ -125,7 +125,7 @@ fn malformed_records_and_out_of_order_timestamps_are_rejected_with_line_context(
     ];
 
     for record in invalid_records {
-        let error = analyze_reader(Cursor::new(record), &config()).unwrap_err();
+        let error = analyze_reader(Cursor::new(record), &AnalyzerConfig { idle_timeout_ms: 1_000, burst_bytes: 500 }).unwrap_err();
         assert!(error.to_string().contains("line 1"), "{error}");
     }
 
@@ -134,6 +134,6 @@ fn malformed_records_and_out_of_order_timestamps_are_rejected_with_line_context(
         "\n",
         r#"{"timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"TCP","bytes":1}"#
     );
-    let error = analyze_reader(Cursor::new(ordered), &config()).unwrap_err();
+    let error = analyze_reader(Cursor::new(ordered), &AnalyzerConfig { idle_timeout_ms: 1_000, burst_bytes: 500 }).unwrap_err();
     assert!(error.to_string().contains("line 2"));
 }
