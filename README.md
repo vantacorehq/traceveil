@@ -1,6 +1,6 @@
 # Traceveil
 
-Traceveil reconstructs bidirectional network sessions from newline-delimited flow events and produces machine-readable traffic summaries and communication graphs. It is built for repeatable analysis of large event captures without loading the input file into memory.
+Traceveil reconstructs bidirectional network sessions from newline-delimited flow events and produces machine-readable traffic summaries and communication graphs. It reads captures incrementally, correlates bidirectional flows, and emits deterministic session, host and protocol intelligence.
 
 ## Capabilities
 
@@ -39,7 +39,7 @@ cat capture.jsonl | traceveil analyze - --burst-bytes 250000
 traceveil analyze capture.jsonl --idle-timeout-ms 60000 --burst-bytes 5000000
 ```
 
-The CSV timeline contains one chronologically ordered row per reconstructed session, including duration and directional byte totals. The JSON report contains reconstructed `sessions`, detected `anomalies`, aggregated directed host `edges`, and capture-wide event, byte and packet counters. GraphML output can be opened by graph-analysis tools such as Gephi and yEd. The standalone HTML graph runs locally in a browser. The insights export ranks hosts by bidirectional traffic, breaks down protocols, and identifies the busiest endpoint conversations.
+The CSV timeline contains one chronologically ordered row per reconstructed session, including duration and directional byte totals. The JSON report contains reconstructed `sessions`, detected `anomalies`, directed host `edges`, capture counters and lifecycle metrics (`peak_active_flows`, `idle_expired_flows`). GraphML output can be opened by graph-analysis tools such as Gephi and yEd. The standalone HTML graph runs locally in a browser. The insights export ranks hosts by bidirectional traffic, breaks down protocols, and identifies the busiest endpoint conversations.
 
 ## Library
 
@@ -57,4 +57,4 @@ assert_eq!(analysis.total_events, 1);
 
 The analyzer keeps active flow state in memory while reading records incrementally. Completed sessions are finalized as their inactivity window expires. Results are sorted by session start time before serialization, making output stable for identical ordered input. Counters use saturating arithmetic so extreme traffic volumes cannot wrap totals.
 
-The core API accepts any `BufRead`, supporting files, standard input, buffered sockets and in-memory test fixtures.
+The core API accepts any `BufRead`, supporting files, standard input, buffered sockets and in-memory test fixtures. IP literals are canonicalized before flow matching, protocol identifiers are normalized, and a generation-tagged expiry heap closes idle flows globally as the timestamp watermark advances.
