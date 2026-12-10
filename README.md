@@ -34,12 +34,12 @@ Required fields are `timestamp_ms`, `src_ip`, `src_port`, `dst_ip`, `dst_port`, 
 ## CLI
 
 ```sh
-traceveil analyze capture.jsonl --json-out report.json --graphml-out flows.graphml
+traceveil analyze capture.jsonl --json-out report.json --graphml-out flows.graphml --timeline-out timeline.csv
 cat capture.jsonl | traceveil analyze - --burst-bytes 250000
 traceveil analyze capture.jsonl --idle-timeout-ms 60000 --burst-bytes 5000000
 ```
 
-The JSON report contains reconstructed `sessions`, detected `anomalies`, aggregated directed host `edges`, and capture-wide event, byte and packet counters. GraphML output can be opened by graph-analysis tools such as Gephi and yEd.
+The CSV timeline contains one chronologically ordered row per reconstructed session, including duration and directional byte totals. The JSON report contains reconstructed `sessions`, detected `anomalies`, aggregated directed host `edges`, and capture-wide event, byte and packet counters. GraphML output can be opened by graph-analysis tools such as Gephi and yEd.
 
 ## Library
 
