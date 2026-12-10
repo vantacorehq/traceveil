@@ -3,7 +3,7 @@ use clap::{Parser, Subcommand};
 use std::fs::File;
 use std::io::{BufReader, BufWriter};
 use std::path::PathBuf;
-use traceveil::{analyze_reader, write_graphml, AnalyzerConfig};
+use traceveil::{analyze_reader, write_graphml, write_timeline_csv, AnalyzerConfig};
 
 #[derive(Parser)]
 #[command(name = "traceveil", version, about = "Streaming network-flow analysis and session reconstruction")]
@@ -18,7 +18,7 @@ enum Command {
         /// Write the complete analysis as JSON to this path.
         #[arg(long)] json_out: Option<PathBuf>,
         /// Write the host communication graph as GraphML.
-        #[arg(long)] graphml_out: Option<PathBuf>,
+        #[arg(long)] graphml_out: Option<PathBuf>,\n        /// Write a chronological CSV session timeline.\n        #[arg(long)] timeline_out: Option<PathBuf>,
         /// Split a flow after this much inactivity.
         #[arg(long, default_value_t = 30_000)] idle_timeout_ms: i64,
         /// Flag sessions whose aggregate traffic reaches this byte count.
@@ -28,7 +28,7 @@ enum Command {
 
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
-        Command::Analyze { input, json_out, graphml_out, idle_timeout_ms, burst_bytes } => {
+        Command::Analyze { input, json_out, graphml_out, timeline_out, idle_timeout_ms, burst_bytes } => {
             let config = AnalyzerConfig { idle_timeout_ms, burst_bytes };
             let analysis = if input.as_os_str() == "-" {
                 analyze_reader(BufReader::new(std::io::stdin().lock()), &config)?
@@ -43,7 +43,7 @@ fn main() -> anyhow::Result<()> {
                 serde_json::to_writer_pretty(std::io::stdout().lock(), &analysis)?;
                 println!();
             }
-            if let Some(path) = graphml_out {
+            if let Some(path) = timeline_out {\n                let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;\n                write_timeline_csv(&analysis, BufWriter::new(file))?;\n            }\n            if let Some(path) = graphml_out {
                 let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
                 write_graphml(&analysis, BufWriter::new(file))?;
             }
