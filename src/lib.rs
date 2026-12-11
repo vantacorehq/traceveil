@@ -377,10 +377,13 @@ impl PeriodicAccumulator {
         if let Some(previous) = self.last_started_at_ms {
             let interval = started_at_ms.checked_sub(previous)
                 .ok_or_else(|| anyhow::anyhow!("session start order regressed for a flow"))? as f64;
-            self.sessions += 1;
+            let next_sessions = self.sessions.checked_add(1)
+                .ok_or_else(|| anyhow::anyhow!("periodic session counter exhausted"))?;
+            let interval_count = next_sessions - 1;
             let delta = interval - self.interval_mean_ms;
-            self.interval_mean_ms += delta / (self.sessions - 1) as f64;
+            self.interval_mean_ms += delta / interval_count as f64;
             self.interval_m2 += delta * (interval - self.interval_mean_ms);
+            self.sessions = next_sessions;
         } else {
             self.sessions = 1;
         }
@@ -766,5 +769,29 @@ mod tests {
         let text = String::from_utf8(output).unwrap();
         assert!(text.contains("a&amp;b"));
         assert!(text.contains("<edge"));
+    }
+}
+
+
+#[cfg(test)]
+mod periodic_accumulator_tests {
+    use super::PeriodicAccumulator;
+
+    #[test]
+    fn periodic_session_counter_overflow_is_reported_without_mutation() {
+        let mut accumulator = PeriodicAccumulator {
+            sessions: usize::MAX,
+            last_started_at_ms: Some(10),
+            interval_mean_ms: 100.0,
+            interval_m2: 25.0,
+        };
+
+        let error = accumulator.observe(110).unwrap_err();
+
+        assert!(error.to_string().contains("periodic session counter exhausted"));
+        assert_eq!(accumulator.sessions, usize::MAX);
+        assert_eq!(accumulator.last_started_at_ms, Some(10));
+        assert_eq!(accumulator.interval_mean_ms, 100.0);
+        assert_eq!(accumulator.interval_m2, 25.0);
     }
 }
