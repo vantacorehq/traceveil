@@ -633,15 +633,15 @@ mod tests {
     #[test]
     fn html_script_payload_escapes_script_terminators_and_line_separators() {
         let hostile = serde_json::json!({
-            "value": "</script>\\u{2028}\\u{2029}<script>alert(1)</script>"
+            "value": "</script>\u{2028}\u{2029}<script>alert(1)</script>"
         });
         let encoded = escape_json_for_script(&serde_json::to_string(&hostile).unwrap());
-        assert!(encoded.contains("\\\\u003c/script\\\\u003e"));
-        assert!(encoded.contains("\\\\u2028"));
-        assert!(encoded.contains("\\\\u2029"));
+        assert!(encoded.contains("\\u003c/script\\u003e"));
+        assert!(encoded.contains("\\u2028"));
+        assert!(encoded.contains("\\u2029"));
         assert!(!encoded.contains("</script>"));
-        assert!(!encoded.contains('\\u{2028}'));
-        assert!(!encoded.contains('\\u{2029}'));
+        assert!(!encoded.contains('\u{2028}'));
+        assert!(!encoded.contains('\u{2029}'));
     }
 
     #[test]
