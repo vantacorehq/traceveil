@@ -162,7 +162,7 @@ fn html_export_escapes_script_terminators_and_javascript_line_separators() {
         "protocol": "</script>\u{2028}\u{2029}<script>alert(1)</script>",
         "bytes": 1
     });
-    fs::write(&input, format!("{event}\\n")).unwrap();
+    fs::write(&input, format!("{event}\n")).unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_traceveil"))
         .arg("analyze")
