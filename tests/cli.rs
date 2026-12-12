@@ -146,3 +146,42 @@ fn cli_rejects_stream_summary_with_session_exports() {
         .arg(directory.path().join("timeline.csv")).output().unwrap();
     assert!(!result.status.success());
 }
+
+
+#[test]
+fn html_export_escapes_script_terminators_and_javascript_line_separators() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("hostile-protocol.jsonl");
+    let html_path = directory.path().join("graph.html");
+    let event = serde_json::json!({
+        "timestamp_ms": 1,
+        "src_ip": "192.0.2.1",
+        "src_port": 12345,
+        "dst_ip": "198.51.100.2",
+        "dst_port": 443,
+        "protocol": "</script>\u{2028}\u{2029}<script>alert(1)</script>",
+        "bytes": 1
+    });
+    fs::write(&input, format!("{event}\\n")).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_traceveil"))
+        .arg("analyze")
+        .arg(&input)
+        .arg("--html-out")
+        .arg(&html_path)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "CLI failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let html = fs::read_to_string(html_path).unwrap();
+    assert!(!html.contains("</script><script>"));
+    assert!(!html.contains('\u{2028}'));
+    assert!(!html.contains('\u{2029}'));
+    assert!(html.contains("\\u003c/script\\u003e"));
+    assert!(html.contains("\\u2028"));
+    assert!(html.contains("\\u2029"));
+}
