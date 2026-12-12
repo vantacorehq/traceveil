@@ -575,6 +575,7 @@ impl Insights {
 }
 
 
+
 #[cfg(test)]
 mod timestamp_boundary_tests {
     use super::*;
@@ -593,8 +594,14 @@ mod timestamp_boundary_tests {
                 let timestamp = base + peer;
                 sessions.push(Session {
                     protocol: "TCP".to_owned(),
-                    endpoint_a: Endpoint { ip: host.to_owned(), port: 42000 + peer as u16 },
-                    endpoint_b: Endpoint { ip: format!("{subnet}.{peer}"), port: 443 },
+                    endpoint_a: Endpoint {
+                        ip: host.to_owned(),
+                        port: 42_000 + peer as u16,
+                    },
+                    endpoint_b: Endpoint {
+                        ip: format!("{subnet}.{peer}"),
+                        port: 443,
+                    },
                     started_at_ms: timestamp,
                     ended_at_ms: timestamp,
                     event_count: 1,
@@ -620,10 +627,14 @@ mod timestamp_boundary_tests {
 
         let insights = Insights::from_analysis(&analysis);
         assert_eq!(insights.fanout_bursts.len(), 2);
-        assert_eq!(insights.fanout_bursts[0].started_at_ms, i64::MIN + 1);
+        assert_eq!(
+            insights.fanout_bursts[0].started_at_ms,
+            i64::MIN + 1
+        );
         assert!(insights.fanout_bursts[1].started_at_ms >= i64::MAX - 20);
-        assert!(insights.fanout_bursts.iter().all(|burst| {
-            burst.unique_peers == 10 && burst.sessions == 10
-        }));
+        assert!(insights
+            .fanout_bursts
+            .iter()
+            .all(|burst| burst.unique_peers == 10 && burst.sessions == 10));
     }
 }
