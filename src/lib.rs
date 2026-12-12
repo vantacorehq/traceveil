@@ -471,6 +471,14 @@ pub fn write_timeline_csv<W: Write>(analysis: &Analysis, mut writer: W) -> anyho
     Ok(())
 }
 
+fn escape_json_for_script(json: &str) -> String {
+    json.replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('&', "\\u0026")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+}
+
 /// Write a self-contained, interactive canvas view of the directed host graph.
 pub fn write_interactive_html<W: Write>(analysis: &Analysis, mut writer: W) -> anyhow::Result<()> {
     let mut nodes = BTreeSet::new();
@@ -484,12 +492,7 @@ pub fn write_interactive_html<W: Write>(analysis: &Analysis, mut writer: W) -> a
         "sessions": analysis.sessions.len(),
         "events": analysis.total_events,
     });
-    let encoded = serde_json::to_string(&payload)?
-        .replace('<', "\\u003c")
-        .replace('>', "\\u003e")
-        .replace('&', "\\u0026")
-        .replace('\u{2028}', "\\u2028")
-        .replace('\u{2029}', "\\u2029");
+    let encoded = escape_json_for_script(&serde_json::to_string(&payload)?);
     let mut html = String::from(r##"<!doctype html>
 <html lang="en">
 <head>
@@ -625,6 +628,20 @@ mod tests {
 
     fn config() -> AnalyzerConfig {
         AnalyzerConfig { idle_timeout_ms: 1_000, burst_bytes: 500 }
+    }
+
+    #[test]
+    fn html_script_payload_escapes_script_terminators_and_line_separators() {
+        let hostile = serde_json::json!({
+            "value": "</script>\\u{2028}\\u{2029}<script>alert(1)</script>"
+        });
+        let encoded = escape_json_for_script(&serde_json::to_string(&hostile).unwrap());
+        assert!(encoded.contains("\\\\u003c/script\\\\u003e"));
+        assert!(encoded.contains("\\\\u2028"));
+        assert!(encoded.contains("\\\\u2029"));
+        assert!(!encoded.contains("</script>"));
+        assert!(!encoded.contains('\\u{2028}'));
+        assert!(!encoded.contains('\\u{2029}'));
     }
 
     #[test]
