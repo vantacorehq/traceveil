@@ -493,7 +493,7 @@ impl Insights {
             timestamps.sort_unstable();
             let intervals: Vec<f64> = timestamps
                 .windows(2)
-                .map(|pair| (pair[1] - pair[0]) as f64)
+                .map(|pair| (pair[1] as i128 - pair[0] as i128) as f64)
                 .collect();
             let mean = intervals.iter().sum::<f64>() / intervals.len() as f64;
             if mean <= 0.0 {
@@ -536,7 +536,7 @@ impl Insights {
             for (right, (timestamp, peer, bytes)) in records.iter().enumerate() {
                 *peer_counts.entry(peer.clone()).or_default() += 1;
                 bytes_out = bytes_out.saturating_add(*bytes);
-                while *timestamp - records[left].0 > FANOUT_WINDOW_MS {
+                while (*timestamp as i128 - records[left].0 as i128) > FANOUT_WINDOW_MS as i128 {
                     let (_, old_peer, old_bytes) = &records[left];
                     let remove_peer = if let Some(count) = peer_counts.get_mut(old_peer) {
                         *count -= 1;
