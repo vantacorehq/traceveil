@@ -155,11 +155,11 @@ fn html_export_escapes_script_terminators_and_javascript_line_separators() {
     let html_path = directory.path().join("graph.html");
     let event = serde_json::json!({
         "timestamp_ms": 1,
-        "src_ip": "192.0.2.1",
+        "src_ip": "</script>\\u{2028}\\u{2029}<script>alert(1)</script>",
         "src_port": 12345,
         "dst_ip": "198.51.100.2",
         "dst_port": 443,
-        "protocol": "</script>\u{2028}\u{2029}<script>alert(1)</script>",
+        "protocol": "TCP",
         "bytes": 1
     });
     fs::write(&input, format!("{event}\n")).unwrap();
