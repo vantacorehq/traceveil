@@ -220,7 +220,7 @@ fn timestamp_analytics_handles_the_full_signed_range() {
             "protocol": "TCP",
             "bytes": 64
         });
-        input.push_str(&format!("{event}\\n"));
+        input.push_str(&format!("{event}\n"));
     }
 
     for (base, subnet) in [(i64::MIN, "192.0.2"), (i64::MAX - 20, "198.51.100")] {
@@ -234,7 +234,7 @@ fn timestamp_analytics_handles_the_full_signed_range() {
                 "protocol": "TCP",
                 "bytes": 100
             });
-            input.push_str(&format!("{event}\\n"));
+            input.push_str(&format!("{event}\n"));
         }
     }
 
