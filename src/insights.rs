@@ -573,3 +573,57 @@ impl Insights {
         }
     }
 }
+
+
+#[cfg(test)]
+mod timestamp_boundary_tests {
+    use super::*;
+    use crate::{Analysis, CaptureMetrics, Session};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn fanout_windows_do_not_merge_across_the_signed_timestamp_boundary() {
+        let host = "203.0.113.10";
+        let mut sessions = Vec::new();
+        for (base, subnet) in [
+            (i64::MIN, "192.0.2"),
+            (i64::MAX - 20, "198.51.100"),
+        ] {
+            for peer in 1..=12 {
+                let timestamp = base + peer;
+                sessions.push(Session {
+                    protocol: "TCP".to_owned(),
+                    endpoint_a: Endpoint { ip: host.to_owned(), port: 42000 + peer as u16 },
+                    endpoint_b: Endpoint { ip: format!("{subnet}.{peer}"), port: 443 },
+                    started_at_ms: timestamp,
+                    ended_at_ms: timestamp,
+                    event_count: 1,
+                    packets: 1,
+                    bytes: 100,
+                    a_to_b_packets: 1,
+                    b_to_a_packets: 0,
+                    a_to_b_bytes: 100,
+                    b_to_a_bytes: 0,
+                    flags: BTreeSet::new(),
+                });
+            }
+        }
+        let analysis = Analysis {
+            sessions,
+            anomalies: Vec::new(),
+            edges: Vec::new(),
+            total_events: 24,
+            total_bytes: 2_400,
+            total_packets: 24,
+            metrics: CaptureMetrics::default(),
+        };
+
+        let insights = Insights::from_analysis(&analysis);
+        assert_eq!(insights.fanout_bursts.len(), 2);
+        assert_eq!(insights.fanout_bursts[0].started_at_ms, i64::MIN + 1);
+        assert!(insights.fanout_bursts[1].started_at_ms >= i64::MAX - 20);
+        assert!(insights.fanout_bursts.iter().all(|burst| {
+            burst.unique_peers == 10 && burst.sessions == 10
+        }));
+    }
+}
