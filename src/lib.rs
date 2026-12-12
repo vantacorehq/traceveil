@@ -487,7 +487,9 @@ pub fn write_interactive_html<W: Write>(analysis: &Analysis, mut writer: W) -> a
     let encoded = serde_json::to_string(&payload)?
         .replace('<', "\\u003c")
         .replace('>', "\\u003e")
-        .replace('&', "\\u0026");
+        .replace('&', "\\u0026")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029");
     let mut html = String::from(r##"<!doctype html>
 <html lang="en">
 <head>
