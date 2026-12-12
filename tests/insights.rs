@@ -232,7 +232,7 @@ fn timestamp_analytics_handles_extreme_nonnegative_values() {
     }
 
     events.sort_by_key(|(timestamp, _)| *timestamp);
-    let input = events.into_iter().map(|(_, event)| event).collect::<Vec<_>>().join("\\n");
+    let input = events.into_iter().map(|(_, event)| event).collect::<Vec<_>>().join("\n");
     let analysis = analyze_reader(
         Cursor::new(input),
         &AnalyzerConfig { idle_timeout_ms: 0, burst_bytes: u64::MAX },
