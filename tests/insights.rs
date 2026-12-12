@@ -199,3 +199,52 @@ fn large_graph_analytics_runs_parallel_path_deterministically() {
     );
     assert_eq!(serde_json::to_value(first).unwrap(), serde_json::to_value(second).unwrap());
 }
+
+#[test]
+fn timestamp_analytics_handles_the_full_signed_range() {
+    let mut input = String::new();
+    let periodic_times = [
+        i64::MIN,
+        i64::MIN + 1,
+        i64::MAX - 2,
+        i64::MAX - 1,
+        i64::MAX,
+    ];
+    for timestamp in periodic_times {
+        let event = serde_json::json!({
+            "timestamp_ms": timestamp,
+            "src_ip": "203.0.113.1",
+            "src_port": 41000,
+            "dst_ip": "203.0.113.2",
+            "dst_port": 443,
+            "protocol": "TCP",
+            "bytes": 64
+        });
+        input.push_str(&format!("{event}\\n"));
+    }
+
+    for (base, subnet) in [(i64::MIN, "192.0.2"), (i64::MAX - 20, "198.51.100")] {
+        for peer in 1..=12 {
+            let event = serde_json::json!({
+                "timestamp_ms": base + peer,
+                "src_ip": "203.0.113.10",
+                "src_port": 42000 + peer as u16,
+                "dst_ip": format!("{subnet}.{peer}"),
+                "dst_port": 443,
+                "protocol": "TCP",
+                "bytes": 100
+            });
+            input.push_str(&format!("{event}\\n"));
+        }
+    }
+
+    let analysis = analyze_reader(
+        Cursor::new(input),
+        &AnalyzerConfig { idle_timeout_ms: 0, burst_bytes: u64::MAX },
+    ).unwrap();
+    let insights = Insights::from_analysis(&analysis);
+
+    assert_eq!(insights.periodic_flows.len(), 0);
+    assert_eq!(insights.fanout_bursts.len(), 2);
+    assert!(insights.fanout_bursts.iter().all(|burst| burst.unique_peers == 10));
+}
