@@ -648,6 +648,28 @@ mod tests {
     }
 
     #[test]
+    fn session_byte_overflow_is_rejected_instead_of_silently_saturating() {
+        let input = concat!(
+            r#"{"timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"tcp","bytes":18446744073709551615}"#,
+            "\n",
+            r#"{"timestamp_ms":2,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"tcp","bytes":1}"#
+        );
+        let error = analyze_reader(Cursor::new(input), &config()).unwrap_err();
+        assert!(error.to_string().contains("session byte counter overflow"));
+    }
+
+    #[test]
+    fn capture_byte_overflow_is_rejected_across_distinct_flows() {
+        let input = concat!(
+            r#"{"timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"tcp","bytes":18446744073709551615}"#,
+            "\n",
+            r#"{"timestamp_ms":2,"src_ip":"10.0.0.3","src_port":3,"dst_ip":"10.0.0.4","dst_port":4,"protocol":"tcp","bytes":1}"#
+        );
+        let error = analyze_reader(Cursor::new(input), &config()).unwrap_err();
+        assert!(error.to_string().contains("capture byte counter overflow"));
+    }
+
+    #[test]
     fn protocol_normalization_is_direction_independent() {
         let input = concat!(
             r#"{ "timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1000,"dst_ip":"10.0.0.2","dst_port":443,"protocol":"TCP","bytes":10 }"#,
