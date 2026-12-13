@@ -311,7 +311,9 @@ where
         } else {
             active.insert(key.clone(), (Session::new(&key, &event, a_to_b)?, token));
         }
-        let deadline = i128::from(entry.0.ended_at_ms) + i128::from(config.idle_timeout_ms) + 1;
+        let ended_at_ms = active.get(&key).map(|(session, _)| session.ended_at_ms)
+            .ok_or_else(|| anyhow::anyhow!("active flow disappeared during event update"))?;
+        let deadline = i128::from(ended_at_ms) + i128::from(config.idle_timeout_ms) + 1;
         expiry.push(Reverse((deadline, token, key.clone())));
         totals.expiry_heap_peak_entries = totals.expiry_heap_peak_entries.max(expiry.len());
         totals.peak_active_flows = totals.peak_active_flows.max(active.len());
