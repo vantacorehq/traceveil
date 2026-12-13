@@ -77,7 +77,7 @@ pub struct Session {
 }
 
 impl Session {
-    fn new(key: &FlowKey, event: &Event, a_to_b: bool) -> Self {
+    fn new(key: &FlowKey, event: &Event, a_to_b: bool) -> anyhow::Result<Self> {
         let mut session = Self {
             protocol: key.protocol.clone(),
             endpoint_a: key.low.clone(),
@@ -93,24 +93,25 @@ impl Session {
             b_to_a_bytes: 0,
             flags: BTreeSet::new(),
         };
-        session.add(event, a_to_b);
-        session
+        session.add(event, a_to_b)?;
+        Ok(session)
     }
 
-    fn add(&mut self, event: &Event, a_to_b: bool) {
+    fn add(&mut self, event: &Event, a_to_b: bool) -> anyhow::Result<()> {
         self.started_at_ms = self.started_at_ms.min(event.timestamp_ms);
         self.ended_at_ms = self.ended_at_ms.max(event.timestamp_ms);
-        self.event_count = self.event_count.saturating_add(1);
-        self.packets = self.packets.saturating_add(event.packets);
-        self.bytes = self.bytes.saturating_add(event.bytes);
+        self.event_count = self.event_count.checked_add(1).ok_or_else(|| anyhow::anyhow!("session event counter overflow"))?;
+        self.packets = self.packets.checked_add(event.packets).ok_or_else(|| anyhow::anyhow!("session packet counter overflow"))?;
+        self.bytes = self.bytes.checked_add(event.bytes).ok_or_else(|| anyhow::anyhow!("session byte counter overflow"))?;
         if a_to_b {
-            self.a_to_b_packets = self.a_to_b_packets.saturating_add(event.packets);
-            self.a_to_b_bytes = self.a_to_b_bytes.saturating_add(event.bytes);
+            self.a_to_b_packets = self.a_to_b_packets.checked_add(event.packets).ok_or_else(|| anyhow::anyhow!("forward packet counter overflow"))?;
+            self.a_to_b_bytes = self.a_to_b_bytes.checked_add(event.bytes).ok_or_else(|| anyhow::anyhow!("forward byte counter overflow"))?;
         } else {
-            self.b_to_a_packets = self.b_to_a_packets.saturating_add(event.packets);
-            self.b_to_a_bytes = self.b_to_a_bytes.saturating_add(event.bytes);
+            self.b_to_a_packets = self.b_to_a_packets.checked_add(event.packets).ok_or_else(|| anyhow::anyhow!("reverse packet counter overflow"))?;
+            self.b_to_a_bytes = self.b_to_a_bytes.checked_add(event.bytes).ok_or_else(|| anyhow::anyhow!("reverse byte counter overflow"))?;
         }
         self.flags.extend(event.flags.iter().map(|f| f.to_ascii_uppercase()));
+        Ok(())
     }
 
     pub fn duration_ms(&self) -> i64 {
@@ -228,9 +229,9 @@ fn aggregate_session(
     anomaly_count: &mut u64,
     edge_totals: &mut BTreeMap<(String, String, String), Totals>,
     sample_limit: usize,
-) {
+) -> anyhow::Result<()> {
     if session.bytes >= burst_bytes {
-        *anomaly_count = anomaly_count.saturating_add(1);
+        *anomaly_count = anomaly_count.checked_add(1).ok_or_else(|| anyhow::anyhow!("anomaly counter overflow"))?;
         let anomaly = Anomaly {
             kind: "high-volume-session".into(),
             severity: (if session.bytes >= burst_bytes.saturating_mul(10) { "high" } else { "medium" }).into(),
@@ -245,16 +246,17 @@ fn aggregate_session(
     }
     if session.a_to_b_packets > 0 {
         let totals = edge_totals.entry((session.endpoint_a.ip.clone(), session.endpoint_b.ip.clone(), session.protocol.clone())).or_default();
-        totals.sessions = totals.sessions.saturating_add(1);
-        totals.bytes = totals.bytes.saturating_add(session.a_to_b_bytes);
-        totals.packets = totals.packets.saturating_add(session.a_to_b_packets);
+        totals.sessions = totals.sessions.checked_add(1).ok_or_else(|| anyhow::anyhow!("edge session counter overflow"))?;
+        totals.bytes = totals.bytes.checked_add(session.a_to_b_bytes).ok_or_else(|| anyhow::anyhow!("edge byte counter overflow"))?;
+        totals.packets = totals.packets.checked_add(session.a_to_b_packets).ok_or_else(|| anyhow::anyhow!("edge packet counter overflow"))?;
     }
     if session.b_to_a_packets > 0 {
         let totals = edge_totals.entry((session.endpoint_b.ip.clone(), session.endpoint_a.ip.clone(), session.protocol.clone())).or_default();
-        totals.sessions = totals.sessions.saturating_add(1);
-        totals.bytes = totals.bytes.saturating_add(session.b_to_a_bytes);
-        totals.packets = totals.packets.saturating_add(session.b_to_a_packets);
+        totals.sessions = totals.sessions.checked_add(1).ok_or_else(|| anyhow::anyhow!("edge session counter overflow"))?;
+        totals.bytes = totals.bytes.checked_add(session.b_to_a_bytes).ok_or_else(|| anyhow::anyhow!("edge byte counter overflow"))?;
+        totals.packets = totals.packets.checked_add(session.b_to_a_packets).ok_or_else(|| anyhow::anyhow!("edge packet counter overflow"))?;
     }
+    Ok(())
 }
 
 fn process_reader<R, F>(reader: R, config: &AnalyzerConfig, mut on_session: F) -> anyhow::Result<EngineTotals>
@@ -284,9 +286,9 @@ where
         let (key, a_to_b) = FlowKey::from_event(&event);
         let key = Arc::new(key);
 
-        totals.total_events = totals.total_events.saturating_add(1);
-        totals.total_bytes = totals.total_bytes.saturating_add(event.bytes);
-        totals.total_packets = totals.total_packets.saturating_add(event.packets);
+        totals.total_events = totals.total_events.checked_add(1).ok_or_else(|| anyhow::anyhow!("capture event counter overflow"))?;
+        totals.total_bytes = totals.total_bytes.checked_add(event.bytes).ok_or_else(|| anyhow::anyhow!("capture byte counter overflow"))?;
+        totals.total_packets = totals.total_packets.checked_add(event.packets).ok_or_else(|| anyhow::anyhow!("capture packet counter overflow"))?;
 
         let watermark = i128::from(event.timestamp_ms);
         while let Some(Reverse((deadline, token, expired_key))) = expiry.peek().cloned() {
@@ -295,7 +297,7 @@ where
             if active.get(&expired_key).is_some_and(|(_, current)| *current == token) {
                 if let Some((session, _)) = active.remove(&expired_key) {
                     on_session(session)?;
-                    totals.idle_expired_flows = totals.idle_expired_flows.saturating_add(1);
+                    totals.idle_expired_flows = totals.idle_expired_flows.checked_add(1).ok_or_else(|| anyhow::anyhow!("idle-expired flow counter overflow"))?;
                 }
             }
         }
@@ -303,10 +305,11 @@ where
         generation = generation.checked_add(1)
             .ok_or_else(|| anyhow::anyhow!("flow generation counter exhausted"))?;
         let token = generation;
-        let entry = active.entry(key.clone()).or_insert_with(|| (Session::new(&key, &event, a_to_b), token));
-        if entry.1 != token {
-            entry.0.add(&event, a_to_b);
-            entry.1 = token;
+        if let Some((session, current_token)) = active.get_mut(&key) {
+            session.add(&event, a_to_b)?;
+            *current_token = token;
+        } else {
+            active.insert(key.clone(), (Session::new(&key, &event, a_to_b)?, token));
         }
         let deadline = i128::from(entry.0.ended_at_ms) + i128::from(config.idle_timeout_ms) + 1;
         expiry.push(Reverse((deadline, token, key.clone())));
@@ -350,7 +353,7 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
     let mut anomaly_count = 0;
     let mut edge_totals = BTreeMap::new();
     for session in &sessions {
-        aggregate_session(session, config.burst_bytes, &mut anomalies, &mut anomaly_count, &mut edge_totals, usize::MAX);
+        aggregate_session(session, config.burst_bytes, &mut anomalies, &mut anomaly_count, &mut edge_totals, usize::MAX)?;
     }
     anomalies.sort_by_key(|anomaly| anomaly.started_at_ms);
     Ok(Analysis {
@@ -416,10 +419,10 @@ pub fn analyze_reader_streaming<R: BufRead>(reader: R, config: &AnalyzerConfig) 
     let mut sessions = 0u64;
     let mut periodic = BTreeMap::<(Endpoint, Endpoint, String), PeriodicAccumulator>::new();
     let totals = process_reader(reader, config, |session| {
-        sessions = sessions.saturating_add(1);
+        sessions = sessions.checked_add(1).ok_or_else(|| anyhow::anyhow!("session counter overflow"))?;
         let flow_key = (session.endpoint_a.clone(), session.endpoint_b.clone(), session.protocol.clone());
         periodic.entry(flow_key).or_default().observe(session.started_at_ms)?;
-        aggregate_session(&session, config.burst_bytes, &mut anomaly_samples, &mut anomaly_count, &mut edge_totals, ANOMALY_SAMPLE_LIMIT);
+        aggregate_session(&session, config.burst_bytes, &mut anomaly_samples, &mut anomaly_count, &mut edge_totals, ANOMALY_SAMPLE_LIMIT)?;
         Ok(())
     })?;
     anomaly_samples.sort_by_key(|anomaly| anomaly.started_at_ms);
