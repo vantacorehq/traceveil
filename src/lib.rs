@@ -26,7 +26,9 @@ pub struct Event {
     pub flags: Vec<String>,
 }
 
-fn one() -> u64 { 1 }
+fn one() -> u64 {
+    1
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 pub struct Endpoint {
@@ -44,17 +46,35 @@ struct FlowKey {
 impl FlowKey {
     fn from_event(event: &Event) -> (Self, bool) {
         let src = Endpoint {
-            ip: IpAddr::from_str(&event.src_ip).expect("validated source IP").to_string(),
+            ip: IpAddr::from_str(&event.src_ip)
+                .expect("validated source IP")
+                .to_string(),
             port: event.src_port,
         };
         let dst = Endpoint {
-            ip: IpAddr::from_str(&event.dst_ip).expect("validated destination IP").to_string(),
+            ip: IpAddr::from_str(&event.dst_ip)
+                .expect("validated destination IP")
+                .to_string(),
             port: event.dst_port,
         };
         if src <= dst {
-            (Self { protocol: event.protocol.trim().to_ascii_uppercase(), low: src, high: dst }, true)
+            (
+                Self {
+                    protocol: event.protocol.trim().to_ascii_uppercase(),
+                    low: src,
+                    high: dst,
+                },
+                true,
+            )
         } else {
-            (Self { protocol: event.protocol.trim().to_ascii_uppercase(), low: dst, high: src }, false)
+            (
+                Self {
+                    protocol: event.protocol.trim().to_ascii_uppercase(),
+                    low: dst,
+                    high: src,
+                },
+                false,
+            )
         }
     }
 }
@@ -100,17 +120,39 @@ impl Session {
     fn add(&mut self, event: &Event, a_to_b: bool) -> anyhow::Result<()> {
         self.started_at_ms = self.started_at_ms.min(event.timestamp_ms);
         self.ended_at_ms = self.ended_at_ms.max(event.timestamp_ms);
-        self.event_count = self.event_count.checked_add(1).ok_or_else(|| anyhow::anyhow!("session event counter overflow"))?;
-        self.packets = self.packets.checked_add(event.packets).ok_or_else(|| anyhow::anyhow!("session packet counter overflow"))?;
-        self.bytes = self.bytes.checked_add(event.bytes).ok_or_else(|| anyhow::anyhow!("session byte counter overflow"))?;
+        self.event_count = self
+            .event_count
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("session event counter overflow"))?;
+        self.packets = self
+            .packets
+            .checked_add(event.packets)
+            .ok_or_else(|| anyhow::anyhow!("session packet counter overflow"))?;
+        self.bytes = self
+            .bytes
+            .checked_add(event.bytes)
+            .ok_or_else(|| anyhow::anyhow!("session byte counter overflow"))?;
         if a_to_b {
-            self.a_to_b_packets = self.a_to_b_packets.checked_add(event.packets).ok_or_else(|| anyhow::anyhow!("forward packet counter overflow"))?;
-            self.a_to_b_bytes = self.a_to_b_bytes.checked_add(event.bytes).ok_or_else(|| anyhow::anyhow!("forward byte counter overflow"))?;
+            self.a_to_b_packets = self
+                .a_to_b_packets
+                .checked_add(event.packets)
+                .ok_or_else(|| anyhow::anyhow!("forward packet counter overflow"))?;
+            self.a_to_b_bytes = self
+                .a_to_b_bytes
+                .checked_add(event.bytes)
+                .ok_or_else(|| anyhow::anyhow!("forward byte counter overflow"))?;
         } else {
-            self.b_to_a_packets = self.b_to_a_packets.checked_add(event.packets).ok_or_else(|| anyhow::anyhow!("reverse packet counter overflow"))?;
-            self.b_to_a_bytes = self.b_to_a_bytes.checked_add(event.bytes).ok_or_else(|| anyhow::anyhow!("reverse byte counter overflow"))?;
+            self.b_to_a_packets = self
+                .b_to_a_packets
+                .checked_add(event.packets)
+                .ok_or_else(|| anyhow::anyhow!("reverse packet counter overflow"))?;
+            self.b_to_a_bytes = self
+                .b_to_a_bytes
+                .checked_add(event.bytes)
+                .ok_or_else(|| anyhow::anyhow!("reverse byte counter overflow"))?;
         }
-        self.flags.extend(event.flags.iter().map(|f| f.to_ascii_uppercase()));
+        self.flags
+            .extend(event.flags.iter().map(|f| f.to_ascii_uppercase()));
         Ok(())
     }
 
@@ -168,7 +210,10 @@ pub struct AnalyzerConfig {
 
 impl Default for AnalyzerConfig {
     fn default() -> Self {
-        Self { idle_timeout_ms: 30_000, burst_bytes: 1_000_000 }
+        Self {
+            idle_timeout_ms: 30_000,
+            burst_bytes: 1_000_000,
+        }
     }
 }
 
@@ -205,9 +250,12 @@ struct EngineTotals {
 }
 
 fn insert_anomaly_sample(samples: &mut Vec<Anomaly>, anomaly: Anomaly, limit: usize) {
-    if limit == 0 { return; }
+    if limit == 0 {
+        return;
+    }
     let order = |left: &Anomaly, right: &Anomaly| {
-        left.started_at_ms.cmp(&right.started_at_ms)
+        left.started_at_ms
+            .cmp(&right.started_at_ms)
             .then_with(|| left.endpoint_a.cmp(&right.endpoint_a))
             .then_with(|| left.endpoint_b.cmp(&right.endpoint_b))
             .then_with(|| left.protocol.cmp(&right.protocol))
@@ -215,7 +263,10 @@ fn insert_anomaly_sample(samples: &mut Vec<Anomaly>, anomaly: Anomaly, limit: us
     };
     if samples.len() < limit {
         samples.push(anomaly);
-    } else if samples.last().is_some_and(|last| order(&anomaly, last).is_lt()) {
+    } else if samples
+        .last()
+        .is_some_and(|last| order(&anomaly, last).is_lt())
+    {
         samples.pop();
         samples.push(anomaly);
     }
@@ -231,10 +282,17 @@ fn aggregate_session(
     sample_limit: usize,
 ) -> anyhow::Result<()> {
     if session.bytes >= burst_bytes {
-        *anomaly_count = anomaly_count.checked_add(1).ok_or_else(|| anyhow::anyhow!("anomaly counter overflow"))?;
+        *anomaly_count = anomaly_count
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("anomaly counter overflow"))?;
         let anomaly = Anomaly {
             kind: "high-volume-session".into(),
-            severity: (if session.bytes >= burst_bytes.saturating_mul(10) { "high" } else { "medium" }).into(),
+            severity: (if session.bytes >= burst_bytes.saturating_mul(10) {
+                "high"
+            } else {
+                "medium"
+            })
+            .into(),
             started_at_ms: session.started_at_ms,
             protocol: session.protocol.clone(),
             endpoint_a: session.endpoint_a.clone(),
@@ -245,26 +303,63 @@ fn aggregate_session(
         insert_anomaly_sample(anomalies, anomaly, sample_limit);
     }
     if session.a_to_b_packets > 0 {
-        let totals = edge_totals.entry((session.endpoint_a.ip.clone(), session.endpoint_b.ip.clone(), session.protocol.clone())).or_default();
-        totals.sessions = totals.sessions.checked_add(1).ok_or_else(|| anyhow::anyhow!("edge session counter overflow"))?;
-        totals.bytes = totals.bytes.checked_add(session.a_to_b_bytes).ok_or_else(|| anyhow::anyhow!("edge byte counter overflow"))?;
-        totals.packets = totals.packets.checked_add(session.a_to_b_packets).ok_or_else(|| anyhow::anyhow!("edge packet counter overflow"))?;
+        let totals = edge_totals
+            .entry((
+                session.endpoint_a.ip.clone(),
+                session.endpoint_b.ip.clone(),
+                session.protocol.clone(),
+            ))
+            .or_default();
+        totals.sessions = totals
+            .sessions
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("edge session counter overflow"))?;
+        totals.bytes = totals
+            .bytes
+            .checked_add(session.a_to_b_bytes)
+            .ok_or_else(|| anyhow::anyhow!("edge byte counter overflow"))?;
+        totals.packets = totals
+            .packets
+            .checked_add(session.a_to_b_packets)
+            .ok_or_else(|| anyhow::anyhow!("edge packet counter overflow"))?;
     }
     if session.b_to_a_packets > 0 {
-        let totals = edge_totals.entry((session.endpoint_b.ip.clone(), session.endpoint_a.ip.clone(), session.protocol.clone())).or_default();
-        totals.sessions = totals.sessions.checked_add(1).ok_or_else(|| anyhow::anyhow!("edge session counter overflow"))?;
-        totals.bytes = totals.bytes.checked_add(session.b_to_a_bytes).ok_or_else(|| anyhow::anyhow!("edge byte counter overflow"))?;
-        totals.packets = totals.packets.checked_add(session.b_to_a_packets).ok_or_else(|| anyhow::anyhow!("edge packet counter overflow"))?;
+        let totals = edge_totals
+            .entry((
+                session.endpoint_b.ip.clone(),
+                session.endpoint_a.ip.clone(),
+                session.protocol.clone(),
+            ))
+            .or_default();
+        totals.sessions = totals
+            .sessions
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("edge session counter overflow"))?;
+        totals.bytes = totals
+            .bytes
+            .checked_add(session.b_to_a_bytes)
+            .ok_or_else(|| anyhow::anyhow!("edge byte counter overflow"))?;
+        totals.packets = totals
+            .packets
+            .checked_add(session.b_to_a_packets)
+            .ok_or_else(|| anyhow::anyhow!("edge packet counter overflow"))?;
     }
     Ok(())
 }
 
-fn process_reader<R, F>(reader: R, config: &AnalyzerConfig, mut on_session: F) -> anyhow::Result<EngineTotals>
+fn process_reader<R, F>(
+    reader: R,
+    config: &AnalyzerConfig,
+    mut on_session: F,
+) -> anyhow::Result<EngineTotals>
 where
     R: BufRead,
     F: FnMut(Session) -> anyhow::Result<()>,
 {
-    anyhow::ensure!(config.idle_timeout_ms >= 0, "idle timeout must be non-negative");
+    anyhow::ensure!(
+        config.idle_timeout_ms >= 0,
+        "idle timeout must be non-negative"
+    );
     anyhow::ensure!(config.burst_bytes > 0, "burst threshold must be positive");
 
     let mut active: HashMap<Arc<FlowKey>, (Session, u64)> = HashMap::new();
@@ -275,34 +370,58 @@ where
 
     for (index, line) in reader.lines().enumerate() {
         let line = line?;
-        if line.trim().is_empty() { continue; }
+        if line.trim().is_empty() {
+            continue;
+        }
         let event: Event = serde_json::from_str(&line)
             .map_err(|error| anyhow::anyhow!("line {}: {error}", index + 1))?;
         validate_event(&event, index + 1)?;
         if let Some(previous) = previous_timestamp {
-            anyhow::ensure!(event.timestamp_ms >= previous, "line {}: events must be ordered by non-decreasing timestamp", index + 1);
+            anyhow::ensure!(
+                event.timestamp_ms >= previous,
+                "line {}: events must be ordered by non-decreasing timestamp",
+                index + 1
+            );
         }
         previous_timestamp = Some(event.timestamp_ms);
         let (key, a_to_b) = FlowKey::from_event(&event);
         let key = Arc::new(key);
 
-        totals.total_events = totals.total_events.checked_add(1).ok_or_else(|| anyhow::anyhow!("capture event counter overflow"))?;
-        totals.total_bytes = totals.total_bytes.checked_add(event.bytes).ok_or_else(|| anyhow::anyhow!("capture byte counter overflow"))?;
-        totals.total_packets = totals.total_packets.checked_add(event.packets).ok_or_else(|| anyhow::anyhow!("capture packet counter overflow"))?;
+        totals.total_events = totals
+            .total_events
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("capture event counter overflow"))?;
+        totals.total_bytes = totals
+            .total_bytes
+            .checked_add(event.bytes)
+            .ok_or_else(|| anyhow::anyhow!("capture byte counter overflow"))?;
+        totals.total_packets = totals
+            .total_packets
+            .checked_add(event.packets)
+            .ok_or_else(|| anyhow::anyhow!("capture packet counter overflow"))?;
 
         let watermark = i128::from(event.timestamp_ms);
         while let Some(Reverse((deadline, token, expired_key))) = expiry.peek().cloned() {
-            if deadline > watermark { break; }
+            if deadline > watermark {
+                break;
+            }
             expiry.pop();
-            if active.get(&expired_key).is_some_and(|(_, current)| *current == token) {
+            if active
+                .get(&expired_key)
+                .is_some_and(|(_, current)| *current == token)
+            {
                 if let Some((session, _)) = active.remove(&expired_key) {
                     on_session(session)?;
-                    totals.idle_expired_flows = totals.idle_expired_flows.checked_add(1).ok_or_else(|| anyhow::anyhow!("idle-expired flow counter overflow"))?;
+                    totals.idle_expired_flows = totals
+                        .idle_expired_flows
+                        .checked_add(1)
+                        .ok_or_else(|| anyhow::anyhow!("idle-expired flow counter overflow"))?;
                 }
             }
         }
 
-        generation = generation.checked_add(1)
+        generation = generation
+            .checked_add(1)
             .ok_or_else(|| anyhow::anyhow!("flow generation counter exhausted"))?;
         let token = generation;
         if let Some((session, current_token)) = active.get_mut(&key) {
@@ -311,7 +430,9 @@ where
         } else {
             active.insert(key.clone(), (Session::new(&key, &event, a_to_b)?, token));
         }
-        let ended_at_ms = active.get(&key).map(|(session, _)| session.ended_at_ms)
+        let ended_at_ms = active
+            .get(&key)
+            .map(|(session, _)| session.ended_at_ms)
             .ok_or_else(|| anyhow::anyhow!("active flow disappeared during event update"))?;
         let deadline = i128::from(ended_at_ms) + i128::from(config.idle_timeout_ms) + 1;
         expiry.push(Reverse((deadline, token, key.clone())));
@@ -322,7 +443,8 @@ where
             totals.expiry_heap_compactions = totals.expiry_heap_compactions.saturating_add(1);
             expiry.clear();
             for (flow_key, (session, current_token)) in &active {
-                let deadline = i128::from(session.ended_at_ms) + i128::from(config.idle_timeout_ms) + 1;
+                let deadline =
+                    i128::from(session.ended_at_ms) + i128::from(config.idle_timeout_ms) + 1;
                 expiry.push(Reverse((deadline, *current_token, flow_key.clone())));
             }
         }
@@ -335,9 +457,17 @@ where
 }
 
 fn finish_edges(edge_totals: BTreeMap<(String, String, String), Totals>) -> Vec<HostEdge> {
-    edge_totals.into_iter().map(|((source, target, protocol), totals)| HostEdge {
-        source, target, protocol, sessions: totals.sessions, bytes: totals.bytes, packets: totals.packets,
-    }).collect()
+    edge_totals
+        .into_iter()
+        .map(|((source, target, protocol), totals)| HostEdge {
+            source,
+            target,
+            protocol,
+            sessions: totals.sessions,
+            bytes: totals.bytes,
+            packets: totals.packets,
+        })
+        .collect()
 }
 
 /// Reconstruct all sessions and retain the complete session history in the returned analysis.
@@ -347,15 +477,25 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         sessions.push(session);
         Ok(())
     })?;
-    sessions.sort_by(|a, b| a.started_at_ms.cmp(&b.started_at_ms)
-        .then_with(|| a.endpoint_a.cmp(&b.endpoint_a))
-        .then_with(|| a.endpoint_b.cmp(&b.endpoint_b)));
+    sessions.sort_by(|a, b| {
+        a.started_at_ms
+            .cmp(&b.started_at_ms)
+            .then_with(|| a.endpoint_a.cmp(&b.endpoint_a))
+            .then_with(|| a.endpoint_b.cmp(&b.endpoint_b))
+    });
 
     let mut anomalies = Vec::new();
     let mut anomaly_count = 0;
     let mut edge_totals = BTreeMap::new();
     for session in &sessions {
-        aggregate_session(session, config.burst_bytes, &mut anomalies, &mut anomaly_count, &mut edge_totals, usize::MAX)?;
+        aggregate_session(
+            session,
+            config.burst_bytes,
+            &mut anomalies,
+            &mut anomaly_count,
+            &mut edge_totals,
+            usize::MAX,
+        )?;
     }
     anomalies.sort_by_key(|anomaly| anomaly.started_at_ms);
     Ok(Analysis {
@@ -365,7 +505,12 @@ pub fn analyze_reader<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow:
         total_events: totals.total_events,
         total_bytes: totals.total_bytes,
         total_packets: totals.total_packets,
-        metrics: CaptureMetrics { peak_active_flows: totals.peak_active_flows, idle_expired_flows: totals.idle_expired_flows, expiry_heap_peak_entries: totals.expiry_heap_peak_entries, expiry_heap_compactions: totals.expiry_heap_compactions },
+        metrics: CaptureMetrics {
+            peak_active_flows: totals.peak_active_flows,
+            idle_expired_flows: totals.idle_expired_flows,
+            expiry_heap_peak_entries: totals.expiry_heap_peak_entries,
+            expiry_heap_compactions: totals.expiry_heap_compactions,
+        },
     })
 }
 
@@ -380,9 +525,13 @@ struct PeriodicAccumulator {
 impl PeriodicAccumulator {
     fn observe(&mut self, started_at_ms: i64) -> anyhow::Result<()> {
         if let Some(previous) = self.last_started_at_ms {
-            let interval = started_at_ms.checked_sub(previous)
-                .ok_or_else(|| anyhow::anyhow!("session start order regressed for a flow"))? as f64;
-            let next_sessions = self.sessions.checked_add(1)
+            let interval = started_at_ms
+                .checked_sub(previous)
+                .ok_or_else(|| anyhow::anyhow!("session start order regressed for a flow"))?
+                as f64;
+            let next_sessions = self
+                .sessions
+                .checked_add(1)
                 .ok_or_else(|| anyhow::anyhow!("periodic session counter exhausted"))?;
             let interval_count = next_sessions - 1;
             let delta = interval - self.interval_mean_ms;
@@ -396,24 +545,40 @@ impl PeriodicAccumulator {
         Ok(())
     }
 
-    fn finish(&self, endpoint_a: Endpoint, endpoint_b: Endpoint, protocol: String) -> Option<insights::PeriodicFlowInsight> {
+    fn finish(
+        &self,
+        endpoint_a: Endpoint,
+        endpoint_b: Endpoint,
+        protocol: String,
+    ) -> Option<insights::PeriodicFlowInsight> {
         let interval_count = self.sessions.saturating_sub(1);
-        if self.sessions < insights::MIN_PERIODIC_SESSIONS || interval_count == 0 || self.interval_mean_ms <= 0.0 {
+        if self.sessions < insights::MIN_PERIODIC_SESSIONS
+            || interval_count == 0
+            || self.interval_mean_ms <= 0.0
+        {
             return None;
         }
         let variance = self.interval_m2 / interval_count as f64;
         let coefficient_of_variation = variance.sqrt() / self.interval_mean_ms;
-        (coefficient_of_variation <= insights::MAX_PERIODIC_INTERVAL_CV).then_some(insights::PeriodicFlowInsight {
-            endpoint_a, endpoint_b, protocol, sessions: self.sessions,
-            mean_interval_ms: self.interval_mean_ms,
-            coefficient_of_variation,
-        })
+        (coefficient_of_variation <= insights::MAX_PERIODIC_INTERVAL_CV).then_some(
+            insights::PeriodicFlowInsight {
+                endpoint_a,
+                endpoint_b,
+                protocol,
+                sessions: self.sessions,
+                mean_interval_ms: self.interval_mean_ms,
+                coefficient_of_variation,
+            },
+        )
     }
 }
 
 /// Analyze a capture without retaining completed sessions or an unbounded anomaly list.
 /// Memory is proportional to active flows, distinct graph edges, distinct flow keys tracked for periodicity, graph nodes and a fixed 100-anomaly sample.
-pub fn analyze_reader_streaming<R: BufRead>(reader: R, config: &AnalyzerConfig) -> anyhow::Result<StreamingAnalysis> {
+pub fn analyze_reader_streaming<R: BufRead>(
+    reader: R,
+    config: &AnalyzerConfig,
+) -> anyhow::Result<StreamingAnalysis> {
     const ANOMALY_SAMPLE_LIMIT: usize = 100;
     let mut anomaly_samples = Vec::with_capacity(ANOMALY_SAMPLE_LIMIT);
     let mut anomaly_count = 0u64;
@@ -421,20 +586,44 @@ pub fn analyze_reader_streaming<R: BufRead>(reader: R, config: &AnalyzerConfig) 
     let mut sessions = 0u64;
     let mut periodic = BTreeMap::<(Endpoint, Endpoint, String), PeriodicAccumulator>::new();
     let totals = process_reader(reader, config, |session| {
-        sessions = sessions.checked_add(1).ok_or_else(|| anyhow::anyhow!("session counter overflow"))?;
-        let flow_key = (session.endpoint_a.clone(), session.endpoint_b.clone(), session.protocol.clone());
-        periodic.entry(flow_key).or_default().observe(session.started_at_ms)?;
-        aggregate_session(&session, config.burst_bytes, &mut anomaly_samples, &mut anomaly_count, &mut edge_totals, ANOMALY_SAMPLE_LIMIT)?;
+        sessions = sessions
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("session counter overflow"))?;
+        let flow_key = (
+            session.endpoint_a.clone(),
+            session.endpoint_b.clone(),
+            session.protocol.clone(),
+        );
+        periodic
+            .entry(flow_key)
+            .or_default()
+            .observe(session.started_at_ms)?;
+        aggregate_session(
+            &session,
+            config.burst_bytes,
+            &mut anomaly_samples,
+            &mut anomaly_count,
+            &mut edge_totals,
+            ANOMALY_SAMPLE_LIMIT,
+        )?;
         Ok(())
     })?;
     anomaly_samples.sort_by_key(|anomaly| anomaly.started_at_ms);
     let edges = finish_edges(edge_totals);
     let graph = insights::GraphAnalytics::from_edges(&edges);
-    let mut periodic_flows: Vec<_> = periodic.into_iter().filter_map(|((endpoint_a, endpoint_b, protocol), stats)| stats.finish(endpoint_a, endpoint_b, protocol)).collect();
-    periodic_flows.sort_by(|left, right| left.coefficient_of_variation.total_cmp(&right.coefficient_of_variation)
-        .then_with(|| left.endpoint_a.cmp(&right.endpoint_a))
-        .then_with(|| left.endpoint_b.cmp(&right.endpoint_b))
-        .then_with(|| left.protocol.cmp(&right.protocol)));
+    let mut periodic_flows: Vec<_> = periodic
+        .into_iter()
+        .filter_map(|((endpoint_a, endpoint_b, protocol), stats)| {
+            stats.finish(endpoint_a, endpoint_b, protocol)
+        })
+        .collect();
+    periodic_flows.sort_by(|left, right| {
+        left.coefficient_of_variation
+            .total_cmp(&right.coefficient_of_variation)
+            .then_with(|| left.endpoint_a.cmp(&right.endpoint_a))
+            .then_with(|| left.endpoint_b.cmp(&right.endpoint_b))
+            .then_with(|| left.protocol.cmp(&right.protocol))
+    });
     Ok(StreamingAnalysis {
         total_events: totals.total_events,
         total_bytes: totals.total_bytes,
@@ -443,34 +632,67 @@ pub fn analyze_reader_streaming<R: BufRead>(reader: R, config: &AnalyzerConfig) 
         anomaly_count,
         anomaly_samples,
         edges,
-        metrics: CaptureMetrics { peak_active_flows: totals.peak_active_flows, idle_expired_flows: totals.idle_expired_flows, expiry_heap_peak_entries: totals.expiry_heap_peak_entries, expiry_heap_compactions: totals.expiry_heap_compactions },
+        metrics: CaptureMetrics {
+            peak_active_flows: totals.peak_active_flows,
+            idle_expired_flows: totals.idle_expired_flows,
+            expiry_heap_peak_entries: totals.expiry_heap_peak_entries,
+            expiry_heap_compactions: totals.expiry_heap_compactions,
+        },
         graph,
         periodic_flows,
     })
 }
 
 fn validate_event(event: &Event, line: usize) -> anyhow::Result<()> {
-    anyhow::ensure!(event.timestamp_ms >= 0, "line {line}: timestamp_ms must be non-negative");
-    anyhow::ensure!(IpAddr::from_str(&event.src_ip).is_ok(), "line {line}: invalid src_ip");
-    anyhow::ensure!(IpAddr::from_str(&event.dst_ip).is_ok(), "line {line}: invalid dst_ip");
-    anyhow::ensure!(!event.protocol.trim().is_empty(), "line {line}: protocol must not be empty");
-    anyhow::ensure!(!event.protocol.chars().any(char::is_control), "line {line}: protocol must not contain control characters");
+    anyhow::ensure!(
+        event.timestamp_ms >= 0,
+        "line {line}: timestamp_ms must be non-negative"
+    );
+    anyhow::ensure!(
+        IpAddr::from_str(&event.src_ip).is_ok(),
+        "line {line}: invalid src_ip"
+    );
+    anyhow::ensure!(
+        IpAddr::from_str(&event.dst_ip).is_ok(),
+        "line {line}: invalid dst_ip"
+    );
+    anyhow::ensure!(
+        !event.protocol.trim().is_empty(),
+        "line {line}: protocol must not be empty"
+    );
+    anyhow::ensure!(
+        !event.protocol.chars().any(char::is_control),
+        "line {line}: protocol must not contain control characters"
+    );
     anyhow::ensure!(event.packets > 0, "line {line}: packets must be positive");
     Ok(())
 }
-
 
 /// Write one CSV row per reconstructed session, ordered by session start time.
 pub fn write_timeline_csv<W: Write>(analysis: &Analysis, mut writer: W) -> anyhow::Result<()> {
     writeln!(writer, "started_at_ms,ended_at_ms,duration_ms,protocol,endpoint_a,endpoint_b,events,packets,bytes,a_to_b_bytes,b_to_a_bytes")?;
     for session in &analysis.sessions {
-        writeln!(writer, "{},{},{},{},{},{},{},{},{},{},{}",
-            session.started_at_ms, session.ended_at_ms, session.duration_ms(),
+        writeln!(
+            writer,
+            "{},{},{},{},{},{},{},{},{},{},{}",
+            session.started_at_ms,
+            session.ended_at_ms,
+            session.duration_ms(),
             csv_escape(&session.protocol),
-            csv_escape(&format!("{}:{}", session.endpoint_a.ip, session.endpoint_a.port)),
-            csv_escape(&format!("{}:{}", session.endpoint_b.ip, session.endpoint_b.port)),
-            session.event_count, session.packets, session.bytes,
-            session.a_to_b_bytes, session.b_to_a_bytes)?;
+            csv_escape(&format!(
+                "{}:{}",
+                session.endpoint_a.ip, session.endpoint_a.port
+            )),
+            csv_escape(&format!(
+                "{}:{}",
+                session.endpoint_b.ip, session.endpoint_b.port
+            )),
+            session.event_count,
+            session.packets,
+            session.bytes,
+            session.a_to_b_bytes,
+            session.b_to_a_bytes
+        )?;
     }
     writer.flush()?;
     Ok(())
@@ -498,7 +720,8 @@ pub fn write_interactive_html<W: Write>(analysis: &Analysis, mut writer: W) -> a
         "events": analysis.total_events,
     });
     let encoded = escape_json_for_script(&serde_json::to_string(&payload)?);
-    let mut html = String::from(r##"<!doctype html>
+    let mut html = String::from(
+        r##"<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -564,7 +787,8 @@ window.addEventListener("resize",resize);resize();
 </script>
 </body>
 </html>
-"##);
+"##,
+    );
     html = html.replace("__TRACEVEIL_DATA__", &encoded);
     writer.write_all(html.as_bytes())?;
     writer.flush()?;
@@ -597,21 +821,58 @@ pub fn write_graphml<W: Write>(analysis: &Analysis, mut writer: W) -> anyhow::Re
         nodes.insert(edge.target.clone());
     }
     writeln!(writer, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")?;
-    writeln!(writer, "<graphml xmlns=\"http://graphml.graphdrawing.org/xmlns\">")?;
-    writeln!(writer, "  <key id=\"label\" for=\"node\" attr.name=\"label\" attr.type=\"string\"/>")?;
-    writeln!(writer, "  <key id=\"protocol\" for=\"edge\" attr.name=\"protocol\" attr.type=\"string\"/>")?;
-    writeln!(writer, "  <key id=\"sessions\" for=\"edge\" attr.name=\"sessions\" attr.type=\"long\"/>")?;
-    writeln!(writer, "  <key id=\"bytes\" for=\"edge\" attr.name=\"bytes\" attr.type=\"long\"/>")?;
-    writeln!(writer, "  <graph id=\"traceveil\" edgedefault=\"directed\">")?;
-    let ids: BTreeMap<String, String> = nodes.iter().enumerate()
-        .map(|(i, node)| (node.clone(), format!("n{i}"))).collect();
+    writeln!(
+        writer,
+        "<graphml xmlns=\"http://graphml.graphdrawing.org/xmlns\">"
+    )?;
+    writeln!(
+        writer,
+        "  <key id=\"label\" for=\"node\" attr.name=\"label\" attr.type=\"string\"/>"
+    )?;
+    writeln!(
+        writer,
+        "  <key id=\"protocol\" for=\"edge\" attr.name=\"protocol\" attr.type=\"string\"/>"
+    )?;
+    writeln!(
+        writer,
+        "  <key id=\"sessions\" for=\"edge\" attr.name=\"sessions\" attr.type=\"long\"/>"
+    )?;
+    writeln!(
+        writer,
+        "  <key id=\"bytes\" for=\"edge\" attr.name=\"bytes\" attr.type=\"long\"/>"
+    )?;
+    writeln!(
+        writer,
+        "  <graph id=\"traceveil\" edgedefault=\"directed\">"
+    )?;
+    let ids: BTreeMap<String, String> = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, node)| (node.clone(), format!("n{i}")))
+        .collect();
     for (node, id) in &ids {
-        writeln!(writer, "    <node id=\"{id}\"><data key=\"label\">{}</data></node>", xml_escape(node))?;
+        writeln!(
+            writer,
+            "    <node id=\"{id}\"><data key=\"label\">{}</data></node>",
+            xml_escape(node)
+        )?;
     }
     for (index, edge) in analysis.edges.iter().enumerate() {
-        writeln!(writer, "    <edge id=\"e{index}\" source=\"{}\" target=\"{}\">", ids[&edge.source], ids[&edge.target])?;
-        writeln!(writer, "      <data key=\"protocol\">{}</data>", xml_escape(&edge.protocol))?;
-        writeln!(writer, "      <data key=\"sessions\">{}</data>", edge.sessions)?;
+        writeln!(
+            writer,
+            "    <edge id=\"e{index}\" source=\"{}\" target=\"{}\">",
+            ids[&edge.source], ids[&edge.target]
+        )?;
+        writeln!(
+            writer,
+            "      <data key=\"protocol\">{}</data>",
+            xml_escape(&edge.protocol)
+        )?;
+        writeln!(
+            writer,
+            "      <data key=\"sessions\">{}</data>",
+            edge.sessions
+        )?;
         writeln!(writer, "      <data key=\"bytes\">{}</data>", edge.bytes)?;
         writeln!(writer, "    </edge>")?;
     }
@@ -622,8 +883,12 @@ pub fn write_graphml<W: Write>(analysis: &Analysis, mut writer: W) -> anyhow::Re
 }
 
 fn xml_escape(value: &str) -> String {
-    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-        .replace('"', "&quot;").replace('\'', "&apos;")
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
 }
 
 #[cfg(test)]
@@ -632,7 +897,10 @@ mod tests {
     use std::io::Cursor;
 
     fn config() -> AnalyzerConfig {
-        AnalyzerConfig { idle_timeout_ms: 1_000, burst_bytes: 500 }
+        AnalyzerConfig {
+            idle_timeout_ms: 1_000,
+            burst_bytes: 500,
+        }
     }
 
     #[test]
@@ -743,8 +1011,14 @@ mod tests {
         assert_eq!(result.total_events, 10_000);
         assert_eq!(result.total_bytes, expected_bytes);
         assert_eq!(result.sessions.len(), 100);
-        assert_eq!(result.edges.iter().map(|edge| edge.bytes).sum::<u64>(), expected_bytes);
-        assert_eq!(result.edges.iter().map(|edge| edge.packets).sum::<u64>(), 10_000);
+        assert_eq!(
+            result.edges.iter().map(|edge| edge.bytes).sum::<u64>(),
+            expected_bytes
+        );
+        assert_eq!(
+            result.edges.iter().map(|edge| edge.packets).sum::<u64>(),
+            10_000
+        );
     }
 
     #[test]
@@ -795,9 +1069,20 @@ mod tests {
     #[test]
     fn graphml_escapes_values_and_emits_edges() {
         let analysis = Analysis {
-            sessions: vec![], anomalies: vec![], total_events: 0, total_bytes: 0, total_packets: 0,
+            sessions: vec![],
+            anomalies: vec![],
+            total_events: 0,
+            total_bytes: 0,
+            total_packets: 0,
             metrics: CaptureMetrics::default(),
-            edges: vec![HostEdge { source: "a&b".into(), target: "c".into(), protocol: "TCP".into(), sessions: 1, bytes: 42, packets: 1 }],
+            edges: vec![HostEdge {
+                source: "a&b".into(),
+                target: "c".into(),
+                protocol: "TCP".into(),
+                sessions: 1,
+                bytes: 42,
+                packets: 1,
+            }],
         };
         let mut output = Vec::new();
         write_graphml(&analysis, &mut output).unwrap();
@@ -806,7 +1091,6 @@ mod tests {
         assert!(text.contains("<edge"));
     }
 }
-
 
 #[cfg(test)]
 mod periodic_accumulator_tests {
@@ -823,7 +1107,9 @@ mod periodic_accumulator_tests {
 
         let error = accumulator.observe(110).unwrap_err();
 
-        assert!(error.to_string().contains("periodic session counter exhausted"));
+        assert!(error
+            .to_string()
+            .contains("periodic session counter exhausted"));
         assert_eq!(accumulator.sessions, usize::MAX);
         assert_eq!(accumulator.last_started_at_ms, Some(10));
         assert_eq!(accumulator.interval_mean_ms, 100.0);
