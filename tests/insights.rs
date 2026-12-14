@@ -10,8 +10,12 @@ fn directional_host_and_protocol_rankings_are_consistent() {
     );
     let analysis = analyze_reader(
         Cursor::new(input),
-        &AnalyzerConfig { idle_timeout_ms: 10, burst_bytes: 10_000 },
-    ).unwrap();
+        &AnalyzerConfig {
+            idle_timeout_ms: 10,
+            burst_bytes: 10_000,
+        },
+    )
+    .unwrap();
     let insights = Insights::from_analysis(&analysis);
 
     assert_eq!(insights.unique_hosts, 3);
@@ -35,8 +39,12 @@ fn top_lists_are_bounded_without_losing_exact_cardinality() {
     }
     let analysis = analyze_reader(
         Cursor::new(input),
-        &AnalyzerConfig { idle_timeout_ms: 1_000, burst_bytes: u64::MAX },
-    ).unwrap();
+        &AnalyzerConfig {
+            idle_timeout_ms: 1_000,
+            burst_bytes: u64::MAX,
+        },
+    )
+    .unwrap();
     let insights = Insights::from_analysis(&analysis);
 
     assert_eq!(insights.unique_hosts, 76);
@@ -71,8 +79,12 @@ fn detects_regular_reconnects_and_rejects_irregular_intervals() {
 
     let analysis = analyze_reader(
         Cursor::new(input),
-        &AnalyzerConfig { idle_timeout_ms: 100, burst_bytes: 10_000 },
-    ).unwrap();
+        &AnalyzerConfig {
+            idle_timeout_ms: 100,
+            burst_bytes: 10_000,
+        },
+    )
+    .unwrap();
     let insights = Insights::from_analysis(&analysis);
 
     assert_eq!(analysis.sessions.len(), 12);
@@ -102,7 +114,14 @@ fn identifies_outbound_fanout_bursts_and_ignores_small_peer_sets() {
         });
         input.push_str(&format!("{}\n", record));
     }
-    let analysis = analyze_reader(Cursor::new(input), &AnalyzerConfig { idle_timeout_ms: 100, burst_bytes: u64::MAX }).unwrap();
+    let analysis = analyze_reader(
+        Cursor::new(input),
+        &AnalyzerConfig {
+            idle_timeout_ms: 100,
+            burst_bytes: u64::MAX,
+        },
+    )
+    .unwrap();
     let insights = Insights::from_analysis(&analysis);
     assert_eq!(insights.fanout_bursts.len(), 1);
     let burst = &insights.fanout_bursts[0];
@@ -123,15 +142,27 @@ fn host_degree_metrics_distinguish_inbound_outbound_and_reciprocal_peers() {
     );
     let analysis = analyze_reader(
         Cursor::new(input),
-        &AnalyzerConfig { idle_timeout_ms: 10, burst_bytes: u64::MAX },
-    ).unwrap();
+        &AnalyzerConfig {
+            idle_timeout_ms: 10,
+            burst_bytes: u64::MAX,
+        },
+    )
+    .unwrap();
     let insights = Insights::from_analysis(&analysis);
-    let host_a = insights.top_talkers.iter().find(|host| host.ip == "10.0.0.1").unwrap();
+    let host_a = insights
+        .top_talkers
+        .iter()
+        .find(|host| host.ip == "10.0.0.1")
+        .unwrap();
     assert_eq!(host_a.unique_peers_in, 2);
     assert_eq!(host_a.unique_peers_out, 1);
     assert_eq!(host_a.reciprocal_peers, 1);
 
-    let host_b = insights.top_talkers.iter().find(|host| host.ip == "10.0.0.2").unwrap();
+    let host_b = insights
+        .top_talkers
+        .iter()
+        .find(|host| host.ip == "10.0.0.2")
+        .unwrap();
     assert_eq!(host_b.unique_peers_in, 1);
     assert_eq!(host_b.unique_peers_out, 1);
     assert_eq!(host_b.reciprocal_peers, 1);
@@ -147,8 +178,12 @@ fn graph_analytics_computes_weighted_pagerank_components_and_reciprocity() {
     );
     let analysis = analyze_reader(
         Cursor::new(input),
-        &AnalyzerConfig { idle_timeout_ms: 0, burst_bytes: u64::MAX },
-    ).unwrap();
+        &AnalyzerConfig {
+            idle_timeout_ms: 0,
+            burst_bytes: u64::MAX,
+        },
+    )
+    .unwrap();
     let graph = Insights::from_analysis(&analysis).graph;
 
     assert_eq!(graph.node_count, 5);
@@ -158,8 +193,15 @@ fn graph_analytics_computes_weighted_pagerank_components_and_reciprocity() {
     assert_eq!(graph.strongly_connected_component_count, 4);
     assert_eq!(graph.largest_strong_component_size, 2);
     assert!(graph.pagerank_converged);
-    assert!(graph.nodes.windows(2).all(|pair| pair[0].pagerank >= pair[1].pagerank));
-    let hub = graph.nodes.iter().find(|node| node.ip == "10.0.0.2").unwrap();
+    assert!(graph
+        .nodes
+        .windows(2)
+        .all(|pair| pair[0].pagerank >= pair[1].pagerank));
+    let hub = graph
+        .nodes
+        .iter()
+        .find(|node| node.ip == "10.0.0.2")
+        .unwrap();
     assert_eq!(hub.in_degree, 2);
     assert_eq!(hub.out_degree, 1);
     assert_eq!(hub.reciprocal_degree, 1);
@@ -184,8 +226,12 @@ fn large_graph_analytics_runs_parallel_path_deterministically() {
     }
     let analysis = analyze_reader(
         Cursor::new(input),
-        &AnalyzerConfig { idle_timeout_ms: 0, burst_bytes: u64::MAX },
-    ).unwrap();
+        &AnalyzerConfig {
+            idle_timeout_ms: 0,
+            burst_bytes: u64::MAX,
+        },
+    )
+    .unwrap();
     let first = Insights::from_analysis(&analysis).graph;
     let second = Insights::from_analysis(&analysis).graph;
     assert_eq!(first.node_count, 5_000);
@@ -197,7 +243,10 @@ fn large_graph_analytics_runs_parallel_path_deterministically() {
         first.parallel_execution,
         std::thread::available_parallelism().is_ok_and(|workers| workers.get() > 1)
     );
-    assert_eq!(serde_json::to_value(first).unwrap(), serde_json::to_value(second).unwrap());
+    assert_eq!(
+        serde_json::to_value(first).unwrap(),
+        serde_json::to_value(second).unwrap()
+    );
 }
 
 #[test]
@@ -205,41 +254,60 @@ fn timestamp_analytics_handles_extreme_nonnegative_values() {
     let mut events = Vec::new();
     let periodic_times = [0, 1, i64::MAX - 2, i64::MAX - 1, i64::MAX];
     for timestamp in periodic_times {
-        events.push((timestamp, serde_json::json!({
-            "timestamp_ms": timestamp,
-            "src_ip": "203.0.113.1",
-            "src_port": 41000,
-            "dst_ip": "203.0.113.2",
-            "dst_port": 443,
-            "protocol": "TCP",
-            "bytes": 64
-        }).to_string()));
+        events.push((
+            timestamp,
+            serde_json::json!({
+                "timestamp_ms": timestamp,
+                "src_ip": "203.0.113.1",
+                "src_port": 41000,
+                "dst_ip": "203.0.113.2",
+                "dst_port": 443,
+                "protocol": "TCP",
+                "bytes": 64
+            })
+            .to_string(),
+        ));
     }
 
     for (base, subnet) in [(0, "192.0.2"), (i64::MAX - 20, "198.51.100")] {
         for peer in 1..=12 {
             let timestamp = base + peer;
-            events.push((timestamp, serde_json::json!({
-                "timestamp_ms": timestamp,
-                "src_ip": "203.0.113.10",
-                "src_port": 42000 + peer as u16,
-                "dst_ip": format!("{subnet}.{peer}"),
-                "dst_port": 443,
-                "protocol": "TCP",
-                "bytes": 100
-            }).to_string()));
+            events.push((
+                timestamp,
+                serde_json::json!({
+                    "timestamp_ms": timestamp,
+                    "src_ip": "203.0.113.10",
+                    "src_port": 42000 + peer as u16,
+                    "dst_ip": format!("{subnet}.{peer}"),
+                    "dst_port": 443,
+                    "protocol": "TCP",
+                    "bytes": 100
+                })
+                .to_string(),
+            ));
         }
     }
 
     events.sort_by_key(|(timestamp, _)| *timestamp);
-    let input = events.into_iter().map(|(_, event)| event).collect::<Vec<_>>().join("\n");
+    let input = events
+        .into_iter()
+        .map(|(_, event)| event)
+        .collect::<Vec<_>>()
+        .join("\n");
     let analysis = analyze_reader(
         Cursor::new(input),
-        &AnalyzerConfig { idle_timeout_ms: 0, burst_bytes: u64::MAX },
-    ).unwrap();
+        &AnalyzerConfig {
+            idle_timeout_ms: 0,
+            burst_bytes: u64::MAX,
+        },
+    )
+    .unwrap();
     let insights = Insights::from_analysis(&analysis);
 
     assert_eq!(insights.periodic_flows.len(), 0);
     assert_eq!(insights.fanout_bursts.len(), 2);
-    assert!(insights.fanout_bursts.iter().all(|burst| burst.unique_peers == 10));
+    assert!(insights
+        .fanout_bursts
+        .iter()
+        .all(|burst| burst.unique_peers == 10));
 }
