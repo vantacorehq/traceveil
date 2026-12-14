@@ -19,7 +19,10 @@ fn streaming_summary_matches_full_analysis_without_session_history() {
         });
         input.push_str(&format!("{event}\n"));
     }
-    let config = AnalyzerConfig { idle_timeout_ms: 0, burst_bytes: 1_000 };
+    let config = AnalyzerConfig {
+        idle_timeout_ms: 0,
+        burst_bytes: 1_000,
+    };
     let full = analyze_reader(Cursor::new(input.clone()), &config).unwrap();
     let streamed = analyze_reader_streaming(Cursor::new(input), &config).unwrap();
 
@@ -29,9 +32,39 @@ fn streaming_summary_matches_full_analysis_without_session_history() {
     assert_eq!(streamed.sessions, full.sessions.len() as u64);
     assert_eq!(streamed.anomaly_count, full.anomalies.len() as u64);
     assert_eq!(streamed.edges.len(), full.edges.len());
-    assert_eq!(streamed.edges.iter().map(|edge| (&edge.source, &edge.target, &edge.protocol, edge.bytes, edge.packets, edge.sessions)).collect::<Vec<_>>(),
-        full.edges.iter().map(|edge| (&edge.source, &edge.target, &edge.protocol, edge.bytes, edge.packets, edge.sessions)).collect::<Vec<_>>());
-    assert_eq!(streamed.graph.node_count, full.edges.iter().flat_map(|edge| [&edge.source, &edge.target]).collect::<std::collections::BTreeSet<_>>().len());
+    assert_eq!(
+        streamed
+            .edges
+            .iter()
+            .map(|edge| (
+                &edge.source,
+                &edge.target,
+                &edge.protocol,
+                edge.bytes,
+                edge.packets,
+                edge.sessions
+            ))
+            .collect::<Vec<_>>(),
+        full.edges
+            .iter()
+            .map(|edge| (
+                &edge.source,
+                &edge.target,
+                &edge.protocol,
+                edge.bytes,
+                edge.packets,
+                edge.sessions
+            ))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        streamed.graph.node_count,
+        full.edges
+            .iter()
+            .flat_map(|edge| [&edge.source, &edge.target])
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    );
     assert_eq!(streamed.anomaly_samples.len(), 100);
 }
 
@@ -60,7 +93,10 @@ fn streaming_anomaly_samples_are_deterministic_when_flows_finish_at_eof() {
         });
         input.push_str(&format!("{event}\n"));
     }
-    let config = AnalyzerConfig { idle_timeout_ms: 30_000, burst_bytes: 1_000 };
+    let config = AnalyzerConfig {
+        idle_timeout_ms: 30_000,
+        burst_bytes: 1_000,
+    };
     let first = analyze_reader_streaming(Cursor::new(input.clone()), &config).unwrap();
     let second = analyze_reader_streaming(Cursor::new(input), &config).unwrap();
     assert_eq!(first.anomaly_count, 150);
@@ -86,7 +122,10 @@ fn streaming_periodic_flow_correlation_matches_batch_insights() {
             "{{\"timestamp_ms\":{timestamp},\"src_ip\":\"{source}\",\"src_port\":{port},\"dst_ip\":\"{target}\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":100}}"
         )
     }).collect::<Vec<_>>().join("\n");
-    let config = AnalyzerConfig { idle_timeout_ms: 100, burst_bytes: u64::MAX };
+    let config = AnalyzerConfig {
+        idle_timeout_ms: 100,
+        burst_bytes: u64::MAX,
+    };
     let full = analyze_reader(Cursor::new(input.clone()), &config).unwrap();
     let streamed = analyze_reader_streaming(Cursor::new(input), &config).unwrap();
     let batch = traceveil::Insights::from_analysis(&full);
