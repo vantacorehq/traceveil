@@ -3,10 +3,17 @@ use clap::{Parser, Subcommand};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::PathBuf;
-use traceveil::{analyze_reader, analyze_reader_streaming, write_graphml, write_interactive_html, write_timeline_csv, AnalyzerConfig, Insights};
+use traceveil::{
+    analyze_reader, analyze_reader_streaming, write_graphml, write_interactive_html,
+    write_timeline_csv, AnalyzerConfig, Insights,
+};
 
 #[derive(Parser)]
-#[command(name = "traceveil", version, about = "Streaming network-flow analysis and session reconstruction")]
+#[command(
+    name = "traceveil",
+    version,
+    about = "Streaming network-flow analysis and session reconstruction"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -47,19 +54,39 @@ enum Command {
 
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
-        Command::Analyze { input, json_out, graphml_out, timeline_out, insights_out, stream_summary, html_out, idle_timeout_ms, burst_bytes } => {
-            let config = AnalyzerConfig { idle_timeout_ms, burst_bytes };
+        Command::Analyze {
+            input,
+            json_out,
+            graphml_out,
+            timeline_out,
+            insights_out,
+            stream_summary,
+            html_out,
+            idle_timeout_ms,
+            burst_bytes,
+        } => {
+            let config = AnalyzerConfig {
+                idle_timeout_ms,
+                burst_bytes,
+            };
             if stream_summary {
-                anyhow::ensure!(graphml_out.is_none() && timeline_out.is_none() && insights_out.is_none() && html_out.is_none(),
-                    "--stream-summary cannot be combined with session-history exports");
+                anyhow::ensure!(
+                    graphml_out.is_none()
+                        && timeline_out.is_none()
+                        && insights_out.is_none()
+                        && html_out.is_none(),
+                    "--stream-summary cannot be combined with session-history exports"
+                );
                 let summary = if input.as_os_str().to_string_lossy() == "-" {
                     analyze_reader_streaming(BufReader::new(std::io::stdin().lock()), &config)?
                 } else {
-                    let file = File::open(&input).with_context(|| format!("opening {}", input.display()))?;
+                    let file = File::open(&input)
+                        .with_context(|| format!("opening {}", input.display()))?;
                     analyze_reader_streaming(BufReader::new(file), &config)?
                 };
                 if let Some(path) = json_out {
-                    let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
+                    let file = File::create(&path)
+                        .with_context(|| format!("creating {}", path.display()))?;
                     let mut writer = BufWriter::new(file);
                     serde_json::to_writer_pretty(&mut writer, &summary)?;
                     writer.flush()?;
@@ -70,19 +97,27 @@ fn main() -> anyhow::Result<()> {
                     writeln!(writer)?;
                     writer.flush()?;
                 }
-                eprintln!("streamed {} events, {} sessions, {} bytes, {} anomalies ({} samples retained)",
-                    summary.total_events, summary.sessions, summary.total_bytes, summary.anomaly_count, summary.anomaly_samples.len());
+                eprintln!(
+                    "streamed {} events, {} sessions, {} bytes, {} anomalies ({} samples retained)",
+                    summary.total_events,
+                    summary.sessions,
+                    summary.total_bytes,
+                    summary.anomaly_count,
+                    summary.anomaly_samples.len()
+                );
                 return Ok(());
             }
             let analysis = if input.as_os_str().to_string_lossy() == "-" {
                 analyze_reader(BufReader::new(std::io::stdin().lock()), &config)?
             } else {
-                let file = File::open(&input).with_context(|| format!("opening {}", input.display()))?;
+                let file =
+                    File::open(&input).with_context(|| format!("opening {}", input.display()))?;
                 analyze_reader(BufReader::new(file), &config)?
             };
 
             if let Some(path) = json_out {
-                let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
+                let file =
+                    File::create(&path).with_context(|| format!("creating {}", path.display()))?;
                 let mut writer = BufWriter::new(file);
                 serde_json::to_writer_pretty(&mut writer, &analysis)?;
                 writer.flush()?;
@@ -95,24 +130,28 @@ fn main() -> anyhow::Result<()> {
             }
 
             if let Some(path) = timeline_out {
-                let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
+                let file =
+                    File::create(&path).with_context(|| format!("creating {}", path.display()))?;
                 write_timeline_csv(&analysis, BufWriter::new(file))?;
             }
 
             if let Some(path) = insights_out {
-                let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
+                let file =
+                    File::create(&path).with_context(|| format!("creating {}", path.display()))?;
                 let mut writer = BufWriter::new(file);
                 serde_json::to_writer_pretty(&mut writer, &Insights::from_analysis(&analysis))?;
                 writer.flush()?;
             }
 
             if let Some(path) = html_out {
-                let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
+                let file =
+                    File::create(&path).with_context(|| format!("creating {}", path.display()))?;
                 write_interactive_html(&analysis, BufWriter::new(file))?;
             }
 
             if let Some(path) = graphml_out {
-                let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
+                let file =
+                    File::create(&path).with_context(|| format!("creating {}", path.display()))?;
                 write_graphml(&analysis, BufWriter::new(file))?;
             }
 
