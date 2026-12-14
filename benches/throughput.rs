@@ -47,8 +47,9 @@ fn run_streaming(name: &str, input: &str) {
     let mut parallel_execution = false;
     for _ in 0..SAMPLES {
         let started = Instant::now();
-        let result = analyze_reader_streaming(Cursor::new(input.as_bytes()), &AnalyzerConfig::default())
-            .expect("benchmark input is valid");
+        let result =
+            analyze_reader_streaming(Cursor::new(input.as_bytes()), &AnalyzerConfig::default())
+                .expect("benchmark input is valid");
         samples.push(started.elapsed());
         events = result.total_events;
         sessions = result.sessions;
