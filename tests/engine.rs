@@ -10,8 +10,12 @@ fn unrelated_traffic_expires_idle_flows_globally() {
     );
     let result = analyze_reader(
         Cursor::new(input),
-        &AnalyzerConfig { idle_timeout_ms: 5, burst_bytes: 1_000 },
-    ).unwrap();
+        &AnalyzerConfig {
+            idle_timeout_ms: 5,
+            burst_bytes: 1_000,
+        },
+    )
+    .unwrap();
 
     assert_eq!(result.sessions.len(), 3);
     assert_eq!(result.metrics.peak_active_flows, 2);
@@ -26,15 +30,18 @@ fn equivalent_ipv6_spellings_match_the_same_bidirectional_flow() {
     );
     let result = analyze_reader(
         Cursor::new(input),
-        &AnalyzerConfig { idle_timeout_ms: 5, burst_bytes: 1_000 },
-    ).unwrap();
+        &AnalyzerConfig {
+            idle_timeout_ms: 5,
+            burst_bytes: 1_000,
+        },
+    )
+    .unwrap();
 
     assert_eq!(result.sessions.len(), 1);
     assert_eq!(result.sessions[0].bytes, 150);
     assert_eq!(result.sessions[0].protocol, "TCP");
     assert_eq!(result.sessions[0].endpoint_a.ip, "2001:db8::1");
 }
-
 
 #[test]
 fn hot_flow_updates_compact_stale_expiry_entries_without_losing_state() {
@@ -51,8 +58,12 @@ fn hot_flow_updates_compact_stale_expiry_entries_without_losing_state() {
 
     let result = analyze_reader(
         Cursor::new(input),
-        &AnalyzerConfig { idle_timeout_ms: 10_000, burst_bytes: 1_000_000 },
-    ).unwrap();
+        &AnalyzerConfig {
+            idle_timeout_ms: 10_000,
+            burst_bytes: 1_000_000,
+        },
+    )
+    .unwrap();
 
     assert_eq!(result.total_events, 5_001);
     assert_eq!(result.sessions.len(), 2);
@@ -72,7 +83,10 @@ fn timestamp_deadlines_do_not_overflow_at_i64_max() {
     );
     let result = analyze_reader(
         Cursor::new(input),
-        &AnalyzerConfig { idle_timeout_ms: i64::MAX, burst_bytes: u64::MAX },
+        &AnalyzerConfig {
+            idle_timeout_ms: i64::MAX,
+            burst_bytes: u64::MAX,
+        },
     )
     .unwrap();
 
@@ -93,8 +107,12 @@ fn idle_timeout_boundary_is_inclusive_and_expiration_is_global() {
     );
     let result = analyze_reader(
         Cursor::new(input),
-        &AnalyzerConfig { idle_timeout_ms: 10, burst_bytes: 1_000 },
-    ).unwrap();
+        &AnalyzerConfig {
+            idle_timeout_ms: 10,
+            burst_bytes: 1_000,
+        },
+    )
+    .unwrap();
 
     assert_eq!(result.sessions.len(), 2);
     assert_eq!(result.sessions[0].started_at_ms, 100);
@@ -116,7 +134,14 @@ fn malformed_records_and_out_of_order_timestamps_are_rejected_with_line_context(
     ];
 
     for record in invalid_records {
-        let error = analyze_reader(Cursor::new(record), &AnalyzerConfig { idle_timeout_ms: 1_000, burst_bytes: 500 }).unwrap_err();
+        let error = analyze_reader(
+            Cursor::new(record),
+            &AnalyzerConfig {
+                idle_timeout_ms: 1_000,
+                burst_bytes: 500,
+            },
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("line 1"), "{error}");
     }
 
@@ -125,6 +150,13 @@ fn malformed_records_and_out_of_order_timestamps_are_rejected_with_line_context(
         "\n",
         r#"{"timestamp_ms":1,"src_ip":"10.0.0.1","src_port":1,"dst_ip":"10.0.0.2","dst_port":2,"protocol":"TCP","bytes":1}"#
     );
-    let error = analyze_reader(Cursor::new(ordered), &AnalyzerConfig { idle_timeout_ms: 1_000, burst_bytes: 500 }).unwrap_err();
+    let error = analyze_reader(
+        Cursor::new(ordered),
+        &AnalyzerConfig {
+            idle_timeout_ms: 1_000,
+            burst_bytes: 500,
+        },
+    )
+    .unwrap_err();
     assert!(error.to_string().contains("line 2"));
 }
