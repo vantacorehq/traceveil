@@ -46,7 +46,9 @@ fn cli_produces_json_graph_and_timeline_from_capture() {
     assert_eq!(report["edges"].as_array().unwrap().len(), 2);
     assert_eq!(report["metrics"]["peak_active_flows"], 1);
     assert!(fs::read_to_string(graph).unwrap().contains("<edge"));
-    assert!(fs::read_to_string(timeline).unwrap().contains("100,150,50,TCP"));
+    assert!(fs::read_to_string(timeline)
+        .unwrap()
+        .contains("100,150,50,TCP"));
     let html = fs::read_to_string(html).unwrap();
     assert!(html.contains(r#"<canvas id="graph">"#));
     assert!(html.contains("TRACEVEIL / FLOW GRAPH"));
@@ -55,7 +57,6 @@ fn cli_produces_json_graph_and_timeline_from_capture() {
     assert_eq!(insights["unique_conversations"], 1);
     assert_eq!(insights["protocols"][0]["protocol"], "TCP");
 }
-
 
 #[test]
 fn cli_exports_outbound_fanout_bursts() {
@@ -103,7 +104,6 @@ fn cli_exports_outbound_fanout_bursts() {
     assert_eq!(insights["fanout_bursts"][0]["bytes_out"], 1_280);
 }
 
-
 #[test]
 fn cli_stream_summary_emits_bounded_history_report() {
     let directory = tempfile::tempdir().unwrap();
@@ -124,10 +124,22 @@ fn cli_stream_summary_emits_bounded_history_report() {
     }
     fs::write(&input, capture).unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_traceveil"))
-        .arg("analyze").arg(&input).arg("--stream-summary").arg("--burst-bytes").arg("1000")
-        .arg("--json-out").arg(&output_path).output().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    let summary: serde_json::Value = serde_json::from_slice(&fs::read(output_path).unwrap()).unwrap();
+        .arg("analyze")
+        .arg(&input)
+        .arg("--stream-summary")
+        .arg("--burst-bytes")
+        .arg("1000")
+        .arg("--json-out")
+        .arg(&output_path)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let summary: serde_json::Value =
+        serde_json::from_slice(&fs::read(output_path).unwrap()).unwrap();
     assert_eq!(summary["total_events"], 250);
     assert_eq!(summary["sessions"], 250);
     assert_eq!(summary["anomaly_count"], 250);
@@ -142,8 +154,12 @@ fn cli_rejects_stream_summary_with_session_exports() {
     let input = directory.path().join("capture.jsonl");
     fs::write(&input, "").unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_traceveil"))
-        .arg("analyze").arg(&input).arg("--stream-summary").arg("--timeline-out")
-        .arg(directory.path().join("timeline.csv")).output().unwrap();
+        .arg("analyze")
+        .arg(&input)
+        .arg("--stream-summary")
+        .arg("--timeline-out")
+        .arg(directory.path().join("timeline.csv"))
+        .output()
+        .unwrap();
     assert!(!result.status.success());
 }
-
