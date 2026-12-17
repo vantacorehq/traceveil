@@ -6,7 +6,7 @@ pub use insights::Insights;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
-use std::io::{BufRead, Write};
+use std::io::{self, BufRead, Write};
 use std::net::IpAddr;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -347,6 +347,34 @@ fn aggregate_session(
     Ok(())
 }
 
+const MAX_EVENT_LINE_BYTES: usize = 1_048_576;
+
+fn read_bounded_line<R: BufRead>(
+    reader: &mut R,
+    buffer: &mut Vec<u8>,
+) -> io::Result<bool> {
+    buffer.clear();
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            return Ok(!buffer.is_empty());
+        }
+        let newline = available.iter().position(|byte| *byte == b'\\n');
+        let chunk_len = newline.map_or(available.len(), |index| index + 1);
+        if buffer.len().saturating_add(chunk_len) > MAX_EVENT_LINE_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("event record exceeds the {MAX_EVENT_LINE_BYTES}-byte limit"),
+            ));
+        }
+        buffer.extend_from_slice(&available[..chunk_len]);
+        reader.consume(chunk_len);
+        if newline.is_some() {
+            return Ok(true);
+        }
+    }
+}
+
 fn process_reader<R, F>(
     reader: R,
     config: &AnalyzerConfig,
@@ -368,14 +396,21 @@ where
     let mut totals = EngineTotals::default();
     let mut previous_timestamp = None;
 
-    for (index, line) in reader.lines().enumerate() {
-        let line = line?;
-        if line.trim().is_empty() {
+    let mut line_buffer = Vec::new();
+    let mut line_number = 0usize;
+    loop {
+        let has_line = read_bounded_line(&mut reader, &mut line_buffer)
+            .map_err(|error| anyhow::anyhow!("line {}: {error}", line_number + 1))?;
+        if !has_line {
+            break;
+        }
+        line_number += 1;
+        if line_buffer.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let event: Event = serde_json::from_str(&line)
-            .map_err(|error| anyhow::anyhow!("line {}: {error}", index + 1))?;
-        validate_event(&event, index + 1)?;
+        let event: Event = serde_json::from_slice(&line_buffer)
+            .map_err(|error| anyhow::anyhow!("line {line_number}: {error}"))?;
+        validate_event(&event, line_number)?;
         if let Some(previous) = previous_timestamp {
             anyhow::ensure!(
                 event.timestamp_ms >= previous,
