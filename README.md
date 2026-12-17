@@ -32,7 +32,7 @@ Each non-empty line is one event. Timestamps are Unix epoch milliseconds. IP add
 {"timestamp_ms":1735689600000,"src_ip":"10.0.0.10","src_port":51820,"dst_ip":"203.0.113.20","dst_port":443,"protocol":"TCP","bytes":1460,"packets":1,"flags":["ACK"]}
 ```
 
-Required fields are `timestamp_ms`, `src_ip`, `src_port`, `dst_ip`, `dst_port`, `protocol`, and `bytes`. `packets` defaults to 1 and `flags` defaults to an empty list. Events must be ordered by non-decreasing timestamp.
+Required fields are `timestamp_ms`, `src_ip`, `src_port`, `dst_ip`, `dst_port`, `protocol`, and `bytes`. `packets` defaults to 1 and `flags` defaults to an empty list. Events must be ordered by non-decreasing timestamp. Each JSONL record is limited to 1 MiB (including its line ending); oversized records are rejected before JSON parsing.
 
 ## CLI
 
@@ -62,6 +62,6 @@ assert_eq!(analysis.total_events, 1);
 The flow-key, expiry-heap, counter and determinism invariants are documented in [Engine internals](docs/ENGINE.md).
 
 
-The analyzer keeps active flow state in memory while reading records incrementally. Completed sessions are finalized as their inactivity window expires. Results are sorted by session start time before serialization, making output stable for identical ordered input. Counters use saturating arithmetic so extreme traffic volumes cannot wrap totals.
+The analyzer keeps active flow state in memory while reading records incrementally. Completed sessions are finalized as their inactivity window expires. Results are sorted by session start time before serialization, making output stable for identical ordered input. Capture, session, and edge counters use checked arithmetic and return an error on overflow; derived graph and insight rollups use saturating arithmetic to avoid wraparound.
 
 The core API accepts any `BufRead`, supporting files, standard input, buffered sockets and in-memory test fixtures. IP literals are canonicalized before flow matching, protocol identifiers are normalized, and a generation-tagged expiry heap closes idle flows globally as the timestamp watermark advances.
