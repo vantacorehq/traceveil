@@ -376,7 +376,7 @@ fn read_bounded_line<R: BufRead>(
 }
 
 fn process_reader<R, F>(
-    reader: R,
+    mut reader: R,
     config: &AnalyzerConfig,
     mut on_session: F,
 ) -> anyhow::Result<EngineTotals>
