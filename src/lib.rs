@@ -359,7 +359,7 @@ fn read_bounded_line<R: BufRead>(
         if available.is_empty() {
             return Ok(!buffer.is_empty());
         }
-        let newline = available.iter().position(|byte| *byte == b'\\n');
+        let newline = available.iter().position(|byte| *byte == b'\n');
         let chunk_len = newline.map_or(available.len(), |index| index + 1);
         if buffer.len().saturating_add(chunk_len) > MAX_EVENT_LINE_BYTES {
             return Err(io::Error::new(
