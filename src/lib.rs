@@ -415,7 +415,7 @@ where
             anyhow::ensure!(
                 event.timestamp_ms >= previous,
                 "line {}: events must be ordered by non-decreasing timestamp",
-                index + 1
+                line_number
             );
         }
         previous_timestamp = Some(event.timestamp_ms);
