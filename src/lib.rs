@@ -349,10 +349,7 @@ fn aggregate_session(
 
 const MAX_EVENT_LINE_BYTES: usize = 1_048_576;
 
-fn read_bounded_line<R: BufRead>(
-    reader: &mut R,
-    buffer: &mut Vec<u8>,
-) -> io::Result<bool> {
+fn read_bounded_line<R: BufRead>(reader: &mut R, buffer: &mut Vec<u8>) -> io::Result<bool> {
     buffer.clear();
     loop {
         let available = reader.fill_buf()?;
