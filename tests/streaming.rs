@@ -144,6 +144,7 @@ fn streaming_periodic_flow_correlation_matches_batch_insights() {
 #[test]
 fn streaming_summary_rejects_oversized_event_records_before_json_parsing() {
     let input = format!("{}\n", " ".repeat(1_048_577));
-    let error = analyze_reader_streaming(Cursor::new(input), &AnalyzerConfig::default()).unwrap_err();
+    let error =
+        analyze_reader_streaming(Cursor::new(input), &AnalyzerConfig::default()).unwrap_err();
     assert!(error.to_string().contains("1048576-byte limit"));
 }
