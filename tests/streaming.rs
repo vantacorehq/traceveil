@@ -117,11 +117,15 @@ fn streaming_periodic_flow_correlation_matches_batch_insights() {
         records.push((timestamp, "10.0.0.2", "192.0.2.2", 10_002));
     }
     records.sort_by_key(|record| record.0);
-    let input = records.into_iter().map(|(timestamp, source, target, port)| {
-        format!(
-            "{{\"timestamp_ms\":{timestamp},\"src_ip\":\"{source}\",\"src_port\":{port},\"dst_ip\":\"{target}\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":100}}"
-        )
-    }).collect::<Vec<_>>().join("\n");
+    let input = records
+        .into_iter()
+        .map(|(timestamp, source, target, port)| {
+            format!(
+                "{{\"timestamp_ms\":{timestamp},\"src_ip\":\"{source}\",\"src_port\":{port},\"dst_ip\":\"{target}\",\"dst_port\":443,\"protocol\":\"TCP\",\"bytes\":100}}"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let config = AnalyzerConfig {
         idle_timeout_ms: 100,
         burst_bytes: u64::MAX,
@@ -140,7 +144,6 @@ fn streaming_periodic_flow_correlation_matches_batch_insights() {
 #[test]
 fn streaming_summary_rejects_oversized_event_records_before_json_parsing() {
     let input = format!("{}\n", " ".repeat(1_048_577));
-    let error =
-        analyze_reader_streaming(Cursor::new(input), &AnalyzerConfig::default()).unwrap_err();
+    let error = analyze_reader_streaming(Cursor::new(input), &AnalyzerConfig::default()).unwrap_err();
     assert!(error.to_string().contains("1048576-byte limit"));
 }
