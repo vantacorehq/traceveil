@@ -1,5 +1,9 @@
 # Traceveil
 
+
+<p align="center">
+  <img src="docs/architecture.svg" alt="Trace analytics pipeline" width="100%">
+</p>
 Traceveil reconstructs bidirectional network sessions from newline-delimited flow events and produces machine-readable traffic summaries and communication graphs. It reads captures incrementally, correlates bidirectional flows, and emits deterministic session, host and protocol intelligence.
 
 ## Capabilities
