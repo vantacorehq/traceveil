@@ -589,7 +589,9 @@ impl Insights {
             if timestamps.len() < MIN_PERIODIC_SESSIONS {
                 continue;
             }
-            timestamps.sort_unstable();
+            if timestamps.windows(2).any(|pair| pair[0] > pair[1]) {
+                timestamps.sort_unstable();
+            }
             let intervals: Vec<f64> = timestamps
                 .windows(2)
                 .map(|pair| (pair[1] as i128 - pair[0] as i128) as f64)
@@ -628,7 +630,9 @@ impl Insights {
 
         let mut fanout_bursts = Vec::new();
         for (host, mut records) in outbound {
-            records.sort_by_key(|record| record.0);
+            if records.windows(2).any(|pair| pair[0].0 > pair[1].0) {
+                records.sort_by_key(|record| record.0);
+            }
             let mut left = 0usize;
             let mut peer_counts = BTreeMap::<String, usize>::new();
             let mut bytes_out = 0u64;
