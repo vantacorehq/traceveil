@@ -93,6 +93,13 @@ fn detects_regular_reconnects_and_rejects_irregular_intervals() {
     assert_eq!(insights.periodic_flows[0].sessions, 6);
     assert_eq!(insights.periodic_flows[0].mean_interval_ms, 1_000.0);
     assert_eq!(insights.periodic_flows[0].coefficient_of_variation, 0.0);
+
+    let mut reordered = analysis.clone();
+    reordered.sessions.reverse();
+    assert_eq!(
+        serde_json::to_value(Insights::from_analysis(&reordered)).unwrap(),
+        serde_json::to_value(insights).unwrap()
+    );
 }
 
 #[test]
