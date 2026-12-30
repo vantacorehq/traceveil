@@ -2,11 +2,11 @@ use std::io::Cursor;
 use std::time::{Duration, Instant};
 use traceveil::{analyze_reader, analyze_reader_streaming, AnalyzerConfig};
 
-const SAMPLES: usize = 3;
+const SAMPLES: usize = 21;
 
-fn median(mut samples: Vec<Duration>) -> Duration {
+fn percentiles(mut samples: Vec<Duration>) -> (Duration, Duration) {
     samples.sort_unstable();
-    samples[samples.len() / 2]
+    (samples[samples.len() / 2], samples[samples.len() - 1])
 }
 
 fn run(name: &str, input: &str) {
@@ -26,12 +26,13 @@ fn run(name: &str, input: &str) {
         peak_active = result.metrics.peak_active_flows;
         idle_expired = result.metrics.idle_expired_flows;
     }
-    let elapsed = median(samples);
-    let mib_per_second = bytes as f64 / (1024.0 * 1024.0) / elapsed.as_secs_f64();
-    let events_per_second = events as f64 / elapsed.as_secs_f64();
+    let (p50, p99) = percentiles(samples);
+    let mib_per_second = bytes as f64 / (1024.0 * 1024.0) / p50.as_secs_f64();
+    let events_per_second = events as f64 / p50.as_secs_f64();
     println!(
-        "workload={name} mode=full-history samples={SAMPLES} events={events} sessions={sessions} peak_active={peak_active} idle_expired={idle_expired} input_mib={} median_ms={} mib_s={:.2} events_s={:.0}",
-        bytes / (1024 * 1024), elapsed.as_millis(), mib_per_second, events_per_second,
+        "workload={name} mode=full-history samples={SAMPLES} events={events} sessions={sessions} peak_active={peak_active} idle_expired={idle_expired} input_mib={} p50_ms={:.3} p99_ms={:.3} mib_s_p50={:.2} events_s_p50={:.0} events_s_at_p99={:.0}",
+        bytes / (1024 * 1024), p50.as_secs_f64() * 1e3, p99.as_secs_f64() * 1e3,
+        mib_per_second, events_per_second, events as f64 / p99.as_secs_f64(),
     );
 }
 
@@ -59,12 +60,13 @@ fn run_streaming(name: &str, input: &str) {
         pagerank_iterations = result.graph.pagerank_iterations;
         parallel_execution = result.graph.parallel_execution;
     }
-    let elapsed = median(samples);
-    let mib_per_second = bytes as f64 / (1024.0 * 1024.0) / elapsed.as_secs_f64();
-    let events_per_second = events as f64 / elapsed.as_secs_f64();
+    let (p50, p99) = percentiles(samples);
+    let mib_per_second = bytes as f64 / (1024.0 * 1024.0) / p50.as_secs_f64();
+    let events_per_second = events as f64 / p50.as_secs_f64();
     println!(
-        "workload={name} mode=stream-summary samples={SAMPLES} events={events} sessions={sessions} edges={edges} peak_active={peak_active} idle_expired={idle_expired} pagerank_iterations={pagerank_iterations} parallel_graph={parallel_execution} input_mib={} median_ms={} mib_s={:.2} events_s={:.0}",
-        bytes / (1024 * 1024), elapsed.as_millis(), mib_per_second, events_per_second,
+        "workload={name} mode=stream-summary samples={SAMPLES} events={events} sessions={sessions} edges={edges} peak_active={peak_active} idle_expired={idle_expired} pagerank_iterations={pagerank_iterations} parallel_graph={parallel_execution} input_mib={} p50_ms={:.3} p99_ms={:.3} mib_s_p50={:.2} events_s_p50={:.0} events_s_at_p99={:.0}",
+        bytes / (1024 * 1024), p50.as_secs_f64() * 1e3, p99.as_secs_f64() * 1e3,
+        mib_per_second, events_per_second, events as f64 / p99.as_secs_f64(),
     );
 }
 
