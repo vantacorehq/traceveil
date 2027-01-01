@@ -1,5 +1,6 @@
 # Traceveil
 
+[![CI](https://github.com/vantacorehq/traceveil/actions/workflows/ci.yml/badge.svg)](https://github.com/vantacorehq/traceveil/actions/workflows/ci.yml) ![Rust](https://img.shields.io/badge/Rust-2021-DEA584?logo=rust&logoColor=white) ![License: MIT](https://img.shields.io/badge/License-MIT-8A7BDA)
 
 <p align="center">
   <img src="docs/architecture.svg" alt="Trace analytics pipeline" width="100%">
