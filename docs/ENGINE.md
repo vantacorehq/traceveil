@@ -27,7 +27,7 @@ Input is read incrementally and the complete input file is never buffered as one
 
 ## Counter semantics
 
-Capture totals, session counters and aggregate counters use saturating arithmetic. Expiry deadlines use i128 so adding a timeout near the i64 timestamp boundary cannot overflow.
+Capture totals, session counters and aggregate counters use checked arithmetic and return an error rather than wrapping or silently truncating. Derived graph and insight rollups use saturating arithmetic where a bounded aggregate is preferable to aborting analysis. Expiry deadlines use i128 so adding a timeout near the i64 timestamp boundary cannot overflow.
 
 ## Determinism
 
