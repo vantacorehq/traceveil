@@ -148,3 +148,10 @@ fn streaming_summary_rejects_oversized_event_records_before_json_parsing() {
         analyze_reader_streaming(Cursor::new(input), &AnalyzerConfig::default()).unwrap_err();
     assert!(error.to_string().contains("1048576-byte limit"));
 }
+
+#[test]
+fn full_analysis_rejects_oversized_event_records_before_json_parsing() {
+    let input = format!("{}\\n", " ".repeat(1_048_577));
+    let error = analyze_reader(Cursor::new(input), &AnalyzerConfig::default()).unwrap_err();
+    assert!(error.to_string().contains("1048576-byte limit"));
+}
