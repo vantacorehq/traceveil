@@ -44,7 +44,9 @@ fn full_analysis_rejects_capture_packet_total_overflow() {
         event(2, 1, 1, "10.0.0.2")
     );
     let error = analyze_reader(Cursor::new(input), &config()).unwrap_err();
-    assert!(error.to_string().contains("capture packet counter overflow"));
+    assert!(error
+        .to_string()
+        .contains("capture packet counter overflow"));
 }
 
 #[test]
